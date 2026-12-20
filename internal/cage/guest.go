@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"strings"
 	"sync"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
+	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 	"github.com/Lee-xeo/Claude-Cage/internal/version"
 )
 
@@ -437,8 +439,28 @@ func (c Config) EnvironmentScript() string {
 }
 
 func (c Config) StartScript() string {
-	body := c.EnvironmentScript() + "\n" + componentStartScript()
+	body := c.EnvironmentScript() + "\n" + legacyHomeLink() + componentStartScript()
 	return c.GuestProfile.Linux(markGuestStart(body))
+}
+
+// legacyHomeLink keeps the old /Users/<name>/... spelling of macOS project
+// paths working inside the guest after those projects move to /workspace.
+// An empty directory tree left behind by earlier mount points is removed;
+// a directory that still holds files or links is never touched.
+func legacyHomeLink() string {
+	if !paths.Darwin() || paths.Windows() {
+		return ""
+	}
+	home := strings.TrimSuffix(paths.Home(), "/")
+	if !strings.HasPrefix(home, "/Users/") {
+		return ""
+	}
+	q := shellescape.Quote
+	return "if [ ! -e " + q(home) + " ] && [ ! -L " + q(home) + " ]; then\n" +
+		"  sudo mkdir -p -- " + q(path.Dir(home)) + " && sudo ln -sfn /workspace -- " + q(home) + "\n" +
+		"elif [ -d " + q(home) + " ] && [ ! -L " + q(home) + " ] && ! mountpoint -q -- " + q(home) + " && [ -z \"$(sudo find " + q(home) + " \\( -type f -o -type l \\) -print -quit)\" ]; then\n" +
+		"  if sudo find " + q(home) + " -depth -type d -empty -delete; then sudo ln -sfn /workspace -- " + q(home) + "; fi\n" +
+		"fi\n"
 }
 
 func (c Config) SetupScript() string { return c.GuestProfile.Linux(GuestSetup) }

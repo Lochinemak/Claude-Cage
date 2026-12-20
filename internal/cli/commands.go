@@ -136,7 +136,7 @@ func (e *app) resourceOut(tty bool) io.Writer {
 // env's status (an agent installed only as an editor extension has none);
 // a path is env's to run, and to say why it cannot (126).
 func (s *start) lima(tty bool, args ...string) int {
-	return s.limaIn(paths.Guest(s.dir), tty, args...)
+	return s.limaIn(paths.Project(s.dir), tty, args...)
 }
 
 // limaIn is lima from workdir, a directory in the VM. The command does not
@@ -271,7 +271,7 @@ func (s *start) shellTo(tty bool, args ...string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	return b.Shell(s.ctx, s.name, vm.ShellOpts{Workdir: paths.Guest(s.dir), Args: args,
+	return b.Shell(s.ctx, s.name, vm.ShellOpts{Workdir: paths.Project(s.dir), Args: args,
 		Stdin: s.io.Stdin, Stdout: s.io.Stdout, Stderr: s.io.Stderr, Interactive: tty})
 }
 

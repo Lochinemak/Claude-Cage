@@ -493,7 +493,7 @@ func (s *start) ensureRunningLocked() error {
 	if isCageMode() && wasRunning && !s.opts.Scratch {
 		currentRoot := false
 		for _, mount := range inst.Mounts {
-			currentRoot = currentRoot || paths.Equal(paths.Host(mount.Location), paths.Host(s.dir)) && mount.MountPoint == paths.Guest(s.dir)
+			currentRoot = currentRoot || paths.Equal(paths.Host(mount.Location), paths.Host(s.dir)) && mount.MountPoint == paths.Project(s.dir)
 		}
 		if !currentRoot {
 			s.warnf("下载目录与运行中的文件共享不一致。请先保存工作，运行 cage stop 后重新启动；项目文件、会话和登录状态会保留。")
@@ -602,7 +602,7 @@ func (s *start) boot() error {
 // the terminal's terminfo, runs the runtime scripts and binds single files.
 func (s *start) afterBoot(isNew, wasRunning, wantWritable bool) error {
 	o := s.opts
-	guest := paths.Guest(s.dir)
+	guest := paths.Project(s.dir)
 	var guestEnv, guestRuntime, projectRuntime, payload string
 	if o.Scratch {
 		if code, err := s.shellRun(nil, "", "sh", "-c", `sudo install -d -o "$(id -u)" -g "$(id -g)" "$1"`, "sh", guest); err != nil || code != 0 {
@@ -727,7 +727,7 @@ func (s *start) afterBoot(isNew, wasRunning, wantWritable bool) error {
 		if err != nil {
 			return err
 		}
-		code, err := s.shellRun(strings.NewReader(cfg.EnvironmentScript()), paths.Guest(s.dir), "bash", "-s")
+		code, err := s.shellRun(strings.NewReader(cfg.EnvironmentScript()), paths.Project(s.dir), "bash", "-s")
 		if err != nil || code != 0 {
 			return fmt.Errorf("cage environment could not be applied (exit %d): %w", code, err)
 		}
@@ -786,7 +786,7 @@ func (s *start) runHostScript(path string) {
 		return
 	}
 	interp := runscript.Interpreter(b)
-	s.shellRun(strings.NewReader(env.StripCR(b)), paths.Guest(s.dir), "zsh", "-lc", "exec "+interp+" -s")
+	s.shellRun(strings.NewReader(env.StripCR(b)), paths.Project(s.dir), "zsh", "-lc", "exec "+interp+" -s")
 }
 
 // shellRun runs args in the VM, its output on the command's, and returns

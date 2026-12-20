@@ -74,3 +74,23 @@ func TestWindowsUNCSessionProjectBoundary(t *testing.T) {
 		t.Fatalf("lost worktree: %q", got)
 	}
 }
+
+// macOS host projects are mounted below /workspace for the Linux guest, while
+// the environment's own transfer folder keeps its legacy guest spelling.
+func TestDarwinProjectGuestPathDiffersFromEnvironmentPath(t *testing.T) {
+	oldDarwin, oldWindows := paths.Darwin, paths.Windows
+	paths.Darwin = func() bool { return true }
+	paths.Windows = func() bool { return false }
+	t.Cleanup(func() { paths.Darwin, paths.Windows = oldDarwin, oldWindows })
+	t.Setenv("HOME", "/Users/alice")
+	if got, want := projectGuestPath("/Users/alice/code/app"), "/workspace/code/app"; got != want {
+		t.Errorf("projectGuestPath = %q, want %q", got, want)
+	}
+	if got, want := projectGuestPath("/Users/alice/code/app/sub/file.txt"), "/workspace/code/app/sub/file.txt"; got != want {
+		t.Errorf("projectGuestPath(file) = %q, want %q", got, want)
+	}
+	envDir := "/Users/alice/.claude-cage-downloads"
+	if got := guestPath(envDir); got != envDir {
+		t.Errorf("guestPath(environment) = %q, want legacy %q", got, envDir)
+	}
+}

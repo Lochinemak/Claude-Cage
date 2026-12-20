@@ -188,7 +188,7 @@ func (s *Server) browserAction(ctx context.Context, action string, input *browse
 			if err != nil {
 				return nil, browserInputError{err}
 			}
-			input.Workspace = guestPath(workspace)
+			input.Workspace = projectGuestPath(workspace)
 		}
 		body, _ = json.Marshal(input)
 	}

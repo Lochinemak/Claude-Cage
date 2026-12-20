@@ -506,6 +506,9 @@ func (s *Server) fileInputAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		path := guestPath(workspace)
+		if workspace != s.environmentDir() {
+			path = projectGuestPath(workspace)
+		}
 		// The environment folder is a local guest directory; client mounts
 		// keep their own liveness checks.
 		if workspace != s.environmentDir() && !isClientMountPath(workspace) {

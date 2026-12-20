@@ -269,7 +269,7 @@ func (s *Server) purgeSession(ctx context.Context, id string) error {
 		}
 		input := map[string]any{
 			"cli_id": execution.CLIID, "config": execution.Config,
-			"account": execution.Account.GuestID, "workspace": guestPath(record.Workspace),
+			"account": execution.Account.GuestID, "workspace": projectGuestPath(record.Workspace),
 			"expect_history": execution.CLIID != record.CLIID || record.Resume,
 		}
 		if err := s.runCLIChannel(ctx, "purge", input, &result); err != nil {

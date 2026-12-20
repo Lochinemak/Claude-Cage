@@ -248,7 +248,7 @@ func TestStartNewVM(t *testing.T) {
 		t.Errorf("payload: %q", se.g.payloads)
 	}
 	last := se.g.ran[len(se.g.ran)-1]
-	if last[0] != paths.Guest(se.proj) || last[1] != "zsh" || last[len(last)-2] != "echo" || last[len(last)-1] != "hi" {
+	if last[0] != paths.Project(se.proj) || last[1] != "zsh" || last[len(last)-2] != "echo" || last[len(last)-1] != "hi" {
 		t.Errorf("command: %q", last)
 	}
 	for _, m := range []string{state.VersionOf, state.BuiltByOf} {
@@ -973,7 +973,7 @@ func TestRunUsesVMDirectoryWithoutMovingCaller(t *testing.T) {
 	t.Chdir(caller)
 	se.vmDir = se.proj
 	name := se.instanceName(se.proj)
-	se.fake.VMs[name] = &vm.Instance{Name: name, Status: vm.Running, MountType: "reverse-sshfs", Mounts: []vm.Mount{{Location: se.proj, MountPoint: paths.Guest(se.proj), Writable: true}}}
+	se.fake.VMs[name] = &vm.Instance{Name: name, Status: vm.Running, MountType: "reverse-sshfs", Mounts: []vm.Mount{{Location: se.proj, MountPoint: paths.Project(se.proj), Writable: true}}}
 	if err := se.state.Write(state.BuiltByOf+name, []byte("fixture")); err != nil {
 		t.Fatal(err)
 	}

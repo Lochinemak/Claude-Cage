@@ -99,12 +99,12 @@ func runDirectory(ctx context.Context, profile, hostDir string, client runShareC
 		if err := client.save(ctx, dir); err != nil {
 			return "", runDirectoryError("共享当前目录失败："+firstLine(err), true, "共享当前目录失败，命令没有运行：%v", err)
 		}
-		return guestPath(dir), nil
+		return projectGuestPath(dir), nil
 	}
 	if err := client.open(ctx, workspace); err != nil {
 		return "", runDirectoryError("无法连接当前目录所在的项目："+firstLine(err), false, "无法连接当前目录所在的项目，命令没有运行：%v", err)
 	}
-	return guestPath(root) + guestRemainder(root, dir), nil
+	return projectGuestPath(root) + guestRemainder(root, dir), nil
 }
 
 // sharedRoot is the deepest shared folder that holds dir, and the project

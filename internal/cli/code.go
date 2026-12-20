@@ -230,5 +230,5 @@ func (s *start) codeSession() int {
 		"--link-protection-trusted-domains", "https://platform.claude.com/oauth",
 		"--vscode-option", "disable-experiments",
 		"--vscode-option", "disable-extension=GitHub.copilot-chat",
-		paths.Guest(s.dir))
+		paths.Project(s.dir))
 }

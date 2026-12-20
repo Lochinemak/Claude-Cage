@@ -70,3 +70,33 @@ func TestJoinBash(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectMapsDarwinHome(t *testing.T) {
+	oldDarwin, oldWindows := Darwin, Windows
+	Darwin = func() bool { return true }
+	Windows = func() bool { return false }
+	t.Setenv("HOME", "/Users/alice")
+	t.Cleanup(func() { Darwin, Windows = oldDarwin, oldWindows })
+	for p, want := range map[string]string{
+		"/Users/alice":                "/workspace",
+		"/Users/alice/proj":           "/workspace/proj",
+		"/Users/alice/code/team/app/": "/workspace/code/team/app/",
+		"/Users/alice2/proj":          "/Users/alice2/proj",
+		"/Volumes/Data/proj":          "/Volumes/Data/proj",
+		"/tmp/proj":                   "/tmp/proj",
+	} {
+		if got := Project(p); got != want {
+			t.Errorf("Project(%q) = %q, want %q", p, got, want)
+		}
+	}
+	// VM names keep hashing the legacy spelling, so the mount point can move
+	// without renaming an existing virtual disk.
+	if Guest("/Users/alice/proj") != "/Users/alice/proj" {
+		t.Error("Guest spelling changed")
+	}
+	// Other hosts keep the legacy mapping.
+	Darwin = func() bool { return false }
+	if got := Project("/Users/alice/proj"); got != "/Users/alice/proj" {
+		t.Errorf("non-Darwin Project = %q", got)
+	}
+}

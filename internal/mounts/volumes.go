@@ -30,9 +30,9 @@ func Entries(file, dir, home string, refs []Ref, warn io.Writer) []Entry {
 		return nil
 	}
 	w := func(format string, a ...any) { fmt.Fprintf(warn, "Warning: "+format+"\n", a...) }
-	// Mount points are guest paths: the project's is its own path, as
-	// paths.Guest spells it (/c/Users/me/proj on Windows).
-	guestDir := paths.Guest(dir)
+	// Mount points are guest paths: the project's is paths.Project(dir),
+	// below /workspace for a macOS home and /c/Users/me/proj on Windows.
+	guestDir := paths.Project(dir)
 	projMP := paths.Join("/", guestDir)
 	seen := map[string]bool{}
 	var out []Entry
@@ -115,7 +115,7 @@ func Entries(file, dir, home string, refs []Ref, warn io.Writer) []Entry {
 		// into one share, with the second one's mode.
 		mp := dst
 		if mp == "" {
-			mp = paths.Guest(src)
+			mp = paths.Project(src)
 		}
 		if !strings.HasPrefix(mp, "/") {
 			mp = guestDir + "/" + mp

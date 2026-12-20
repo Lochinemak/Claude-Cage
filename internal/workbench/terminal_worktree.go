@@ -100,7 +100,7 @@ func terminalWorktreeRoot(base, name string) string {
 // process or opening its history. Only a fresh launch needs --worktree.
 func (r *mobileRecord) bindTerminalWorktree(request map[string]any) {
 	if r.Worktree != "" {
-		request["worktree_root"] = terminalWorktreeRoot(guestPath(r.Workspace), r.Worktree)
+		request["worktree_root"] = terminalWorktreeRoot(projectGuestPath(r.Workspace), r.Worktree)
 	}
 }
 

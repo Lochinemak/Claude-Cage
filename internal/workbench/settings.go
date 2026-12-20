@@ -53,6 +53,12 @@ func environmentWorkspace(profile string) string { return cage.EnvironmentDir(pr
 
 func guestPath(path string) string { return paths.Guest(paths.Host(path)) }
 
+// projectGuestPath is the guest path of a host project folder or a file in it.
+// On macOS the project is mounted below /workspace instead of its /Users/...
+// path, so terminals and Claude sessions do not present a macOS path as a
+// Linux working directory. The internal environment folder keeps guestPath.
+func projectGuestPath(path string) string { return paths.Project(paths.Host(path)) }
+
 func (s *Server) prepareEnvironment() error {
 	record, err := cage.LoadEnvironmentRecord(s.profile)
 	if err != nil {

@@ -139,7 +139,7 @@ func (s *Server) cliExtraDir(value, cwd string, use *hostCLIUse) (string, error)
 	}
 	for _, root := range append(slices.Clone(use.folders), use.extra...) {
 		if storagepath.Contains(root, resolved) {
-			return guestPath(resolved), nil
+			return projectGuestPath(resolved), nil
 		}
 	}
 	grants, err := s.projectPaths()
@@ -158,7 +158,7 @@ func (s *Server) cliExtraDir(value, cwd string, use *hostCLIUse) (string, error)
 		}
 		use.extra = append(use.extra, resolved)
 	}
-	return guestPath(resolved), nil
+	return projectGuestPath(resolved), nil
 }
 
 func cliInfo(args []string) bool {
@@ -314,7 +314,7 @@ func (s *Server) cliArguments(args []string, dir string, use *hostCLIUse) ([]str
 		}
 		for _, root := range roots {
 			if storagepath.Contains(root, resolved) {
-				out[option.valueAt] = guestPath(resolved)
+				out[option.valueAt] = projectGuestPath(resolved)
 				if option.inline {
 					out[option.valueAt] = option.key + "=" + out[option.valueAt]
 				}
@@ -335,7 +335,7 @@ func (s *Server) cliArguments(args []string, dir string, use *hostCLIUse) ([]str
 	}
 	for _, folder := range folders {
 		if !storagepath.Contains(folder, dir) {
-			additional = append(additional, "--add-dir="+guestPath(folder))
+			additional = append(additional, "--add-dir="+projectGuestPath(folder))
 		}
 	}
 	return slices.Insert(out, end, additional...), nil

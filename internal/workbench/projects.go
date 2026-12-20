@@ -234,7 +234,7 @@ func (s *Server) ensureProjectShare(path string) (returned error) {
 	}
 	ctx, cancel := context.WithTimeout(s.operationContext(), 15*time.Second)
 	defer cancel()
-	mount := containerenv.NewShareMount(s.profile, guestPath(path))
+	mount := containerenv.NewShareMount(s.profile, projectGuestPath(path))
 	// Stale FUSE mounts can remain after a control-service restart. Only reconnect
 	// this explicitly authorized path, without changing other projects' mounts.
 	// Reuse the control session for setup and readiness checks. Only the
@@ -269,7 +269,7 @@ func (s *Server) ensureProjectShare(path string) (returned error) {
 	if err != nil {
 		return err
 	}
-	ready := "mountpoint -q " + shellescape.Quote(guestPath(path)) + " && test \"$(cat " + shellescape.Quote(guestPath(probe.Name())) + ")\" = " + shellescape.Quote(challenge)
+	ready := "mountpoint -q " + shellescape.Quote(projectGuestPath(path)) + " && test \"$(cat " + shellescape.Quote(projectGuestPath(probe.Name())) + ")\" = " + shellescape.Quote(challenge)
 	for {
 		if _, err = s.guestQuick(ctx, ready); err == nil {
 			break

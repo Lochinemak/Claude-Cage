@@ -17,6 +17,9 @@ import (
 // variable, for tests.
 var Windows = func() bool { return runtime.GOOS == "windows" }
 
+// Darwin reports whether the host is a macOS one. A variable, for tests.
+var Darwin = func() bool { return runtime.GOOS == "darwin" }
+
 // Host is p, as the OS gave it, in agent-vm's spelling: / separators on
 // Windows, as is elsewhere.
 func Host(p string) string {
@@ -105,6 +108,27 @@ func Guest(p string) string {
 		return p
 	}
 	return "/" + strings.ToLower(p[:1]) + strings.ReplaceAll(p[2:], `\`, "/")
+}
+
+// Project is the path the Linux guest uses for a host project or volume
+// directory. On macOS, paths under the user's home are placed below
+// /workspace with the home prefix removed, so a Linux session does not report
+// /Users/... as its working directory. Other hosts and paths keep the legacy
+// spelling: /c/... for Windows drives and the host path unchanged elsewhere.
+// VM names continue to hash Guest(p), so existing virtual disks are reused.
+func Project(p string) string {
+	if Darwin() && volume(p) == 0 {
+		home := strings.TrimSuffix(Home(), "/")
+		if home != "" {
+			if p == home {
+				return "/workspace"
+			}
+			if rest, ok := strings.CutPrefix(p, home+"/"); ok && rest != "" {
+				return "/workspace/" + rest
+			}
+		}
+	}
+	return Guest(p)
 }
 
 // FromGitBash is p, on Windows, with Git Bash's spelling of a drive (/c/x,

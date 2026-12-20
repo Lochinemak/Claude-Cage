@@ -22,7 +22,7 @@ func resolveFileWithinRoot(guest, rootHost, outsideErr, typeErr string) (string,
 	if !pathpkg.IsAbs(guest) || pathpkg.Clean(guest) != guest || strings.ContainsAny(guest, "\x00\\") {
 		return "", false, errors.New("文件位置无效")
 	}
-	root := strings.TrimRight(guestPath(rootHost), "/")
+	root := strings.TrimRight(projectGuestPath(rootHost), "/")
 	if guest != root && !strings.HasPrefix(guest, root+"/") {
 		return "", false, nil
 	}

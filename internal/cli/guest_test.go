@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 	"github.com/Lee-xeo/Claude-Cage/internal/vm"
 )
 
@@ -22,10 +23,19 @@ func localGuest(t *testing.T, se *startEnv) (home string, ran *[][]string) {
 	}
 	home = t.TempDir()
 	var calls [][]string
+	// The VM sees the project below /workspace; this test machine does not.
+	// Record the guest argv as the VM would receive it, but run the command
+	// against the real host directory and rewrite mapped paths in arguments.
+	mapped := paths.Project(se.proj)
+	local := func(value string) string { return strings.ReplaceAll(value, mapped, se.proj) }
 	se.fake.ShellFunc = func(name string, o vm.ShellOpts) int {
 		calls = append(calls, append([]string{o.Workdir}, o.Args...))
-		cmd := exec.Command(o.Args[0], o.Args[1:]...)
-		cmd.Dir = o.Workdir
+		args := make([]string, len(o.Args))
+		for i, arg := range o.Args {
+			args[i] = local(arg)
+		}
+		cmd := exec.Command(args[0], args[1:]...)
+		cmd.Dir = local(o.Workdir)
 		if cmd.Dir == "" {
 			cmd.Dir = home
 		}
@@ -155,7 +165,7 @@ func TestGuestRuntimeLink(t *testing.T) {
 	inVM := false
 	for _, c := range *ran {
 		last := c[len(c)-1]
-		if last == filepath.Join(se.proj, ".agent-vm.runtime.sh") && c[1] == "zsh" {
+		if last == paths.Project(filepath.Join(se.proj, ".agent-vm.runtime.sh")) && c[1] == "zsh" {
 			inVM = true
 		}
 		if strings.Contains(strings.Join(c, " "), " -s") && strings.HasPrefix(c[len(c)-1], "exec ") {

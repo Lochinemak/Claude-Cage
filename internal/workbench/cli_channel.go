@@ -372,7 +372,7 @@ func (s *Server) discoverConversations(ctx context.Context, paths []string, reus
 	}
 	workspaces := make(map[string]string, len(paths))
 	for _, path := range paths {
-		workspaces[guestPath(path)] = path
+		workspaces[projectGuestPath(path)] = path
 	}
 	request := map[string]any{"accounts": accounts, "workspaces": workspaces}
 	keyData, _ := json.Marshal(request)
@@ -633,7 +633,7 @@ func (s *Server) readTerminalConversation(ctx context.Context, id string, observ
 		cachedView.LoginHint = codeLoginHint{}
 		s.conversationViews[id] = conversationView{cliID: record.CLIID, connection: record.Connection, config: record.GuestConfig, current: cachedView}
 	}
-	root := guestPath(record.Workspace)
+	root := projectGuestPath(record.Workspace)
 	if current.Workspace == "" && !current.HasHistory && record.TerminalID != "" {
 		if record.Switch != nil && record.Switch.Phase == "starting" && !current.Running {
 			if owner := s.terminals.get(record.TerminalID); owner == nil || !owner.ownsConversation() {
@@ -863,7 +863,7 @@ func (s *Server) prepareTerminalConversation(workspace string, selection claudeS
 	if existing == "" {
 		probe.Worktree = worktree
 	}
-	directory, launchWorktree, err := terminalWorktreeLaunch(&probe, guestPath(workspace))
+	directory, launchWorktree, err := terminalWorktreeLaunch(&probe, projectGuestPath(workspace))
 	if err != nil {
 		return "", nil, err
 	}

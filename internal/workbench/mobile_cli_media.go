@@ -30,9 +30,9 @@ func mediaFileName(workspace, cwd, reference string) (string, error) {
 	if err != nil || len(value) > 4096 || value == "" || strings.ContainsRune(value, 0) || strings.HasPrefix(value, "//") {
 		return "", fs.ErrInvalid
 	}
-	root := guestPath(workspace)
+	root := projectGuestPath(workspace)
 	if filepath.IsAbs(value) {
-		value = guestPath(value)
+		value = projectGuestPath(value)
 	}
 	if cwd == "" {
 		cwd = root
