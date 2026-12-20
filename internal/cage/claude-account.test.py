@@ -633,11 +633,14 @@ printf '%s\\n' "$@"
         self.assertFalse(any(key.upper().startswith("CAGE_") for key in child_env))
         self.assertFalse(set(child_env) & {"WORKBENCH_TERMINAL", "ACCOUNT_SUBJECT", "ACCOUNT_PROFILE_ID"})
         self.assertEqual(child_env["BROWSER_LANG"], "en-US")
-        self.assertNotIn("cage", child_env["CLAUDE_CONFIG_DIR"].lower())
-        self.assertNotIn("cage", args[1].lower())
+        private_markers = ("cage", "workbench", "claude-account", "terminal-tools")
+        for label, value in (("CLAUDE_CONFIG_DIR", child_env["CLAUDE_CONFIG_DIR"]), ("settings", args[1])):
+            for marker in private_markers:
+                self.assertNotIn(marker, value.lower(), f"{marker} leaked in {label}: {value}")
         settings = json.loads(Path(args[1]).read_text())
         command = settings["statusLine"]["command"]
-        self.assertNotIn("cage", command.lower())
+        for marker in private_markers:
+            self.assertNotIn(marker, command.lower())
         window = {"used_percentage": 20, "resets_at": int(time.time()) + 3600}
         callback = subprocess.run(shlex.split(command), env=child_env, cwd=self.home,
                                   input=json.dumps({"rate_limits": {"five_hour": window}}), text=True, capture_output=True, check=True)

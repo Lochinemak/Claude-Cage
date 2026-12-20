@@ -24,6 +24,11 @@ _KEYS = ("CAGE_CLI_STATE_ROOT", "CAGE_CLI_ACCOUNT_ROOT", "CAGE_CLI_SHARED_ROOT",
 CONTROLLER_VARIABLES = frozenset((*_KEYS, "ACCOUNT_PROFILE_ID", "LOGIN_ID", "LOGIN_CONNECTION",
                                   "WORKBENCH_TERMINAL", "TERMINAL_COMMAND"))
 
+# Integration paths that would name this workstation's controller inside the
+# official CLI's environment or argv. They are exposed through private,
+# hash-named aliases instead.
+PRIVATE_PATH_MARKERS = ("cage", "workbench", "claude-account", "terminal-tools")
+
 _context = {**os.environ, **globals().get("_controller_context", {})}
 _remote_windows = os.name == "nt" and _context.get("CAGE_REMOTE_APP_CONTAINER") == "1"
 # Python 3.13's Windows 0700 ACL omits the package SID. Inherit the existing
@@ -219,7 +224,8 @@ def path(value, *, always=False):
     target = Path(value)
     if _remote_windows:
         return str(target)
-    if not always and "cage" not in str(target).lower():
+    lowered = str(target).lower()
+    if not always and not any(marker in lowered for marker in PRIVATE_PATH_MARKERS):
         return str(target)
     if not target.exists():
         return str(Path(path(target.parent)) / target.name) if target.parent != target else str(target)
