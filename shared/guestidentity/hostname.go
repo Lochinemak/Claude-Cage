@@ -11,6 +11,7 @@ import (
 	"io"
 	"math/big"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -111,13 +112,24 @@ func randomHostnameSuffix(random io.Reader, length int) (string, error) {
 }
 
 func generateHostname(random io.Reader) (string, error) {
+	return generateHostnameForArch(random, runtime.GOARCH)
+}
+
+func generateHostnameForArch(random io.Reader, arch string) (string, error) {
 	catalog, err := loadHardwareCatalog()
 	if err != nil {
 		return "", err
 	}
-	// Five equally likely styles, not a claim about hardware/OS market share:
-	// Windows desktop/laptop, two OEM-model slots, and a motherboard-model slot.
-	style, err := randomIndex(random, 5)
+	// x86_64 uses five equally likely styles, not a claim about hardware/OS
+	// market share: Windows desktop/laptop, two OEM-model slots, and a
+	// motherboard-model slot. ARM64 guests have no such x86 hardware and use
+	// only the two generic slots, so the hostname does not claim to be a
+	// specific x86 laptop or motherboard while DMI and CPU report ARM64.
+	styles := 5
+	if arch == "arm64" {
+		styles = 2
+	}
+	style, err := randomIndex(random, styles)
 	if err != nil {
 		return "", err
 	}

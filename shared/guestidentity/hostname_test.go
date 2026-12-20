@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -70,7 +71,7 @@ func TestHostnameStyles(t *testing.T) {
 	for style, prefix := range prefixes {
 		random := make([]byte, 256)
 		random[0] = byte(style)
-		hostname, err := generateHostname(bytes.NewReader(random))
+		hostname, err := generateHostnameForArch(bytes.NewReader(random), "amd64")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -80,6 +81,19 @@ func TestHostnameStyles(t *testing.T) {
 		}
 		if hostname != prefix+"-"+strings.Repeat("A", suffixLength) || len(hostname) > 15 {
 			t.Fatalf("unexpected hostname for style %d: %s", style, hostname)
+		}
+	}
+	// ARM64 only uses the two generic slots; a model-looking x86 name would
+	// contradict the guest's ARM64 CPU and virtual DMI.
+	for style, prefix := range []string{"DESKTOP", "LAPTOP"} {
+		random := make([]byte, 256)
+		random[0] = byte(style)
+		hostname, err := generateHostnameForArch(bytes.NewReader(random), "arm64")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hostname != prefix+"-"+strings.Repeat("A", 7) {
+			t.Fatalf("unexpected ARM64 hostname for style %d: %s", style, hostname)
 		}
 	}
 }
@@ -116,7 +130,11 @@ func TestHardwareHostnameDiversity(t *testing.T) {
 		cases[identity.Hostname == strings.ToLower(identity.Hostname)] = true
 		seenPrefixes[strings.ToUpper(parts[0])] = true
 	}
-	if len(lengths) < 3 || len(cases) != 2 || len(seenPrefixes) < 20 {
+	minLengths, minCases, minPrefixes := 3, 2, 20
+	if runtime.GOARCH == "arm64" {
+		minLengths, minCases, minPrefixes = 2, 1, 2
+	}
+	if len(lengths) < minLengths || len(cases) < minCases || len(seenPrefixes) < minPrefixes {
 		t.Fatal("hostname output lost its naming diversity")
 	}
 }
