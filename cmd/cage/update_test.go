@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/appupdate"
+	"github.com/Lee-xeo/Claude-Cage/internal/appupdate/catalog"
 )
 
 func TestHostUpdateCheckReportsLocalRetryTime(t *testing.T) {
@@ -14,7 +15,7 @@ func TestHostUpdateCheckReportsLocalRetryTime(t *testing.T) {
 	at := time.Date(2026, time.January, 10, 11, 12, 13, 0, time.UTC)
 	err := hostCheckError(appupdate.State{RetryAt: at.Format(time.RFC3339)}, cause)
 	if !errors.Is(err, cause) || !strings.Contains(err.Error(), at.Local().Format(time.DateTime)) ||
-		!strings.Contains(err.Error(), "https://github.com/Lee-xeo/Claude-Cage/releases") {
+		!strings.Contains(err.Error(), "https://github.com/"+catalog.Repository+"/releases") {
 		t.Fatalf("missing retry time or release page: %v", err)
 	}
 	if got := hostCheckError(appupdate.State{}, cause); got != cause {

@@ -10,7 +10,12 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-const Repository = "Lee-xeo/Claude-Cage"
+// Repository is this fork's GitHub repository. Releases published here are the
+// only ones the updater will consider or download.
+const Repository = "Lochinemak/Claude-Cage"
+
+// SourceBranch is the branch the About page compares the build commit with.
+const SourceBranch = "custom"
 const ReleasesURL = "https://api.github.com/repos/" + Repository + "/releases?per_page=100"
 
 // Releases must stay below the limit of every published App that still updates

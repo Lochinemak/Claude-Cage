@@ -636,11 +636,11 @@ final class CageAppUpdater {
         self.headless = headless
         self.onChange = onChange; self.quit = quit; self.reconnect = reconnect
         self.readTeam = readTeam ?? { try CageUpdateFiles.signingInfo(resolved, bundle: true, currentApp: true) }
-        self.canUpgradeUnsigned = canUpgradeUnsigned ?? {
-            guard ProcessInfo.processInfo.environment["CAGE_DISABLE_OFFICIAL_UPGRADE"] != "1" else { return false }
-            guard CageUpdateFiles.isInstalledApplicationsPath(resolved) else { return false }
-            return (try? CageUpdateFiles.verifyUnsignedAppIdentity(resolved)) != nil
-        }
+        // This fork publishes its own releases. Only an install with a
+        // verifiable Apple Developer ID team updates in place; ad-hoc or
+        // unsigned builds check for updates and fall back to a manual download
+        // instead of switching to upstream's signed release.
+        self.canUpgradeUnsigned = canUpgradeUnsigned ?? { false }
         root = CageProfile.configURL().deletingLastPathComponent().appendingPathComponent("updates", isDirectory: true)
         let version = Bundle(url: bundleURL)?.object(forInfoDictionaryKey: "CageVersion") as? String ?? "开发版本"
         state = ["phase": "idle", "currentVersion": version, "message": ""]

@@ -53,7 +53,7 @@ func TestAboutSourceComparisonDirection(t *testing.T) {
 		t.Run(test.relation, func(t *testing.T) {
 			client := aboutClient(t, func(r *http.Request) (int, any) {
 				switch r.URL.Path {
-				case "/repos/" + repository + "/commits/main":
+				case "/repos/" + repository + "/commits/" + sourceBranch:
 					return 200, map[string]any{"sha": head}
 				case "/repos/" + repository + "/compare/" + base + "..." + head:
 					return 200, map[string]any{"status": test.relation, "ahead_by": 3, "behind_by": 2}
@@ -90,7 +90,7 @@ func TestAboutChecksPreservePartialSuccess(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	client = aboutClient(t, func(r *http.Request) (int, any) {
-		if strings.HasSuffix(r.URL.Path, "/commits/main") {
+		if strings.HasSuffix(r.URL.Path, "/commits/"+sourceBranch) {
 			return 200, map[string]any{"sha": strings.Repeat("a", 40)}
 		}
 		return 429, nil

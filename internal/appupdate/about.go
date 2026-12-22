@@ -167,7 +167,7 @@ func checkSource(ctx context.Context, client *http.Client, current string, previ
 	var latest struct {
 		SHA string `json:"sha"`
 	}
-	if err := metadata(ctx, client, repositoryAPI+"/commits/main", &latest); err != nil {
+	if err := metadata(ctx, client, repositoryAPI+"/commits/"+sourceBranch, &latest); err != nil {
 		return checkFailure(err)
 	}
 	if !validCommit(latest.SHA) {
@@ -181,8 +181,8 @@ func checkSource(ctx context.Context, client *http.Client, current string, previ
 		item.Status = "current"
 		return item
 	}
-	// A comparison between two exact commits cannot change. Resolve main
-	// every time and never reuse a failed comparison or a different base.
+	// A comparison between two exact commits cannot change. Resolve the source
+	// branch every time and never reuse a failed comparison or a different base.
 	if previous.Build.Commit == current && previous.Source.Commit == latest.SHA && previous.Source.Status != "failed" {
 		return previous.Source
 	}
@@ -196,7 +196,7 @@ func checkSource(ctx context.Context, client *http.Client, current string, previ
 		failure.Commit = latest.SHA
 		return failure
 	}
-	// GitHub describes the main-branch head relative to the executable's base.
+	// GitHub describes the source-branch head relative to the executable's base.
 	switch comparison.Status {
 	case "ahead":
 		item.Status = "available"
