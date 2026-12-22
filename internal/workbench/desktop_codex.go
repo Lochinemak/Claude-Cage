@@ -139,7 +139,7 @@ func (s *Server) monitorDesktopCodex(ctx context.Context) {
 			if bindings[scope.Account] == nil {
 				bindings[scope.Account] = map[string]string{}
 			}
-			bindings[scope.Account][projectGuestPath(path)] = grant
+			bindings[scope.Account][s.workspaceGuestPath(path)] = grant
 		}
 		if len(bindings) == 0 {
 			stop()

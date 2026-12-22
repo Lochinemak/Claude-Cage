@@ -20,6 +20,7 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/mobilelink"
 	"github.com/Lee-xeo/Claude-Cage/internal/mounts"
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
+	"github.com/Lee-xeo/Claude-Cage/internal/storagepath"
 )
 
 type Preferences = controlapi.Preferences
@@ -58,6 +59,20 @@ func guestPath(path string) string { return paths.Guest(paths.Host(path)) }
 // path, so terminals and Claude sessions do not present a macOS path as a
 // Linux working directory. The internal environment folder keeps guestPath.
 func projectGuestPath(path string) string { return paths.Project(paths.Host(path)) }
+
+// workspaceGuestPath is the guest path of a workspace or a file in it. The
+// profile's internal environment folder (including Downloads inside it) is a
+// guest-local directory at its legacy host-spelled path; only real projects
+// are mounted below /workspace.
+func (s *Server) workspaceGuestPath(path string) string {
+	if s != nil {
+		env := paths.Host(s.environmentDir())
+		if paths.Equal(env, paths.Host(path)) || storagepath.Contains(env, paths.Host(path)) {
+			return guestPath(path)
+		}
+	}
+	return projectGuestPath(path)
+}
 
 func (s *Server) prepareEnvironment() error {
 	record, err := cage.LoadEnvironmentRecord(s.profile)

@@ -638,7 +638,7 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 		input.observeProgram = s.supportsAgentAwake()
 		input.sessionEnvID = randomToken()[:32]
 	}
-	script := terminalScript(projectGuestPath(workspace), input.Kind, launchCommand, input.sessionEnvID)
+	script := terminalScript(s.workspaceGuestPath(workspace), input.Kind, launchCommand, input.sessionEnvID)
 	var selection claudeSelection
 	var finished func(*terminalSession)
 	if managed {
@@ -677,7 +677,7 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 			if !login && selection.Subject == "" {
 				return nil, errors.New("Claude 账号状态已变化，请重试")
 			}
-			script = managedClaudeTerminalScript(projectGuestPath(workspace), launchCommand, selection.GuestID, selection.Subject, login, input.sessionEnvID)
+			script = managedClaudeTerminalScript(s.workspaceGuestPath(workspace), launchCommand, selection.GuestID, selection.Subject, login, input.sessionEnvID)
 			if login {
 				if s.accountDesktopsSupported() {
 					a, err := s.prepareAccountBrowser(selection.ID, selection.GuestID)

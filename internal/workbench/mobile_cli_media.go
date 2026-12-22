@@ -30,7 +30,7 @@ func mediaFileName(workspace, cwd, reference string) (string, error) {
 	if err != nil || len(value) > 4096 || value == "" || strings.ContainsRune(value, 0) || strings.HasPrefix(value, "//") {
 		return "", fs.ErrInvalid
 	}
-	root := projectGuestPath(workspace)
+	root := guestPath(workspace)
 	if filepath.IsAbs(value) {
 		value = projectGuestPath(value)
 	}
@@ -98,7 +98,7 @@ func (s *Server) mobileSessionMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	var name string
 	var err error
-	name, err = mediaFileName(guestPath(view.Workspace), view.mediaWorkingDir, in.Reference)
+	name, err = mediaFileName(s.workspaceGuestPath(view.Workspace), view.mediaWorkingDir, in.Reference)
 	if err != nil {
 		http.Error(w, "只能预览当前项目中的媒体文件。", 403)
 		return

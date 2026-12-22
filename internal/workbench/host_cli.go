@@ -205,7 +205,7 @@ func (s *Server) hostCLIHistoryAccount(ctx context.Context, args []string, proje
 			return claudeSelection{}, err
 		}
 		for _, folder := range folders {
-			roots[projectGuestPath(folder)] = project
+			roots[s.workspaceGuestPath(folder)] = project
 		}
 	}
 	var history []terminalConversation
@@ -334,7 +334,7 @@ func (s *Server) hostCLIStart(ctx context.Context, c *hostCLIConn, in hostCLIReq
 		if err != nil {
 			return nil, err
 		}
-		cwd = projectGuestPath(dir)
+		cwd = s.workspaceGuestPath(dir)
 		groups, err := s.projectGroups()
 		if err != nil {
 			return nil, err

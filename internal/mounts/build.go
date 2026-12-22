@@ -33,12 +33,13 @@ func CacheOn() bool { return os.Getenv("AGENT_VM_SSHFS_CACHE") == "1" }
 
 // Shares is what Build is given.
 type Shares struct {
-	VM       string
-	Dir      string  // the project
-	Writable bool    // false for --readonly, every share
-	Entries  []Entry // see Entries
-	StateDir string  // where single files are staged
-	Warn     io.Writer
+	VM        string
+	Dir       string  // the project
+	LegacyDir bool    // Dir is the profile's environment folder; keep its legacy guest spelling
+	Writable  bool    // false for --readonly, every share
+	Entries   []Entry // see Entries
+	StateDir  string  // where single files are staged
+	Warn      io.Writer
 }
 
 // Build is the shares of the project's VM: the project first, then the
@@ -56,7 +57,11 @@ func Build(s Shares) ([]vm.Mount, []FileMount) {
 		}
 		return o
 	}
-	out := []vm.Mount{{Location: s.Dir, MountPoint: paths.Project(s.Dir), Writable: s.Writable, SSHFS: opts(s.Writable)}}
+	mapPath := paths.Project
+	if s.LegacyDir {
+		mapPath = paths.Guest
+	}
+	out := []vm.Mount{{Location: s.Dir, MountPoint: mapPath(s.Dir), Writable: s.Writable, SSHFS: opts(s.Writable)}}
 	var files []FileMount
 	idx := 0
 	for _, e := range s.Entries {
@@ -66,7 +71,7 @@ func Build(s Shares) ([]vm.Mount, []FileMount) {
 			if !ok {
 				continue
 			}
-			dst = paths.Project(p)
+			dst = mapPath(p)
 		}
 		if isFile(e.Src) {
 			if e.Mode == "rw" {
@@ -83,7 +88,7 @@ func Build(s Shares) ([]vm.Mount, []FileMount) {
 			mp := "/tmp/.agent-vm-file-mounts/" + strconv.Itoa(idx)
 			bind := dst
 			if bind == "" {
-				bind = paths.Project(e.Src)
+				bind = mapPath(e.Src)
 			}
 			files = append(files, FileMount{Src: e.Src, Staging: staged, BindSrc: mp + "/" + filepath.Base(e.Src), BindDst: bind})
 			out = append(out, vm.Mount{Location: dir, MountPoint: mp, SSHFS: opts(false)})
@@ -104,7 +109,7 @@ func Build(s Shares) ([]vm.Mount, []FileMount) {
 		}
 		mp := dst
 		if mp == "" {
-			mp = paths.Project(e.Src)
+			mp = mapPath(e.Src)
 		}
 		out = append(out, vm.Mount{Location: e.Src, MountPoint: mp, Writable: writable, SSHFS: opts(writable)})
 	}

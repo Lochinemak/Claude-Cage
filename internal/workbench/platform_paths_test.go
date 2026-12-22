@@ -94,3 +94,25 @@ func TestDarwinProjectGuestPathDiffersFromEnvironmentPath(t *testing.T) {
 		t.Errorf("guestPath(environment) = %q, want legacy %q", got, envDir)
 	}
 }
+
+// The profile's internal environment folder and its Downloads stay at the
+// legacy host-spelled guest path; real projects still move below /workspace.
+func TestWorkspaceGuestPathKeepsEnvironmentDir(t *testing.T) {
+	oldDarwin, oldWindows := paths.Darwin, paths.Windows
+	paths.Darwin = func() bool { return true }
+	paths.Windows = func() bool { return false }
+	t.Cleanup(func() { paths.Darwin, paths.Windows = oldDarwin, oldWindows })
+	t.Setenv("HOME", "/Users/alice")
+	s := &Server{profile: "/Users/alice/.claude-cage"}
+	envDir := "/Users/alice/.claude-cage-downloads"
+	if got := s.workspaceGuestPath(envDir); got != envDir {
+		t.Errorf("environment workspace = %q, want legacy %q", got, envDir)
+	}
+	download := envDir + "/Downloads/a.bin"
+	if got := s.workspaceGuestPath(download); got != download {
+		t.Errorf("environment download = %q, want legacy %q", got, download)
+	}
+	if got, want := s.workspaceGuestPath("/Users/alice/code/app"), "/workspace/code/app"; got != want {
+		t.Errorf("project workspace = %q, want %q", got, want)
+	}
+}

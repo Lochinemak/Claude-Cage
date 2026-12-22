@@ -16,7 +16,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 	"github.com/Lee-xeo/Claude-Cage/internal/ui"
 	"github.com/Lee-xeo/Claude-Cage/internal/vm"
 )
@@ -230,5 +229,5 @@ func (s *start) codeSession() int {
 		"--link-protection-trusted-domains", "https://platform.claude.com/oauth",
 		"--vscode-option", "disable-experiments",
 		"--vscode-option", "disable-extension=GitHub.copilot-chat",
-		paths.Project(s.dir))
+		s.guestDir())
 }

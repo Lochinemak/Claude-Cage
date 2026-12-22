@@ -25,6 +25,12 @@ type Entry struct {
 // source[:destination][:ro|rw[:project]], ro by default. One that cannot be
 // used is skipped, with a warning on warn. Nothing is created here.
 func Entries(file, dir, home string, refs []Ref, warn io.Writer) []Entry {
+	return EntriesFor(file, dir, home, refs, warn, false)
+}
+
+// EntriesFor is Entries with an explicit guest spelling choice: legacyDir
+// keeps the profile's internal environment directory at its legacy path.
+func EntriesFor(file, dir, home string, refs []Ref, warn io.Writer, legacyDir bool) []Entry {
 	b, err := os.ReadFile(file)
 	if err != nil {
 		return nil
@@ -32,7 +38,11 @@ func Entries(file, dir, home string, refs []Ref, warn io.Writer) []Entry {
 	w := func(format string, a ...any) { fmt.Fprintf(warn, "Warning: "+format+"\n", a...) }
 	// Mount points are guest paths: the project's is paths.Project(dir),
 	// below /workspace for a macOS home and /c/Users/me/proj on Windows.
-	guestDir := paths.Project(dir)
+	mapPath := paths.Project
+	if legacyDir {
+		mapPath = paths.Guest
+	}
+	guestDir := mapPath(dir)
 	projMP := paths.Join("/", guestDir)
 	seen := map[string]bool{}
 	var out []Entry
@@ -115,7 +125,7 @@ func Entries(file, dir, home string, refs []Ref, warn io.Writer) []Entry {
 		// into one share, with the second one's mode.
 		mp := dst
 		if mp == "" {
-			mp = paths.Project(src)
+			mp = mapPath(src)
 		}
 		if !strings.HasPrefix(mp, "/") {
 			mp = guestDir + "/" + mp

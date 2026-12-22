@@ -96,7 +96,7 @@ func (s *Server) projectAdditionalDirectories(workspace string) ([]string, error
 		if _, err := s.projectWorkspace(folder); err != nil {
 			return nil, err
 		}
-		directory := projectGuestPath(folder)
+		directory := s.workspaceGuestPath(folder)
 		directories = append(directories, directory)
 	}
 	return directories, nil

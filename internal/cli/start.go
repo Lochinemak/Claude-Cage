@@ -53,6 +53,22 @@ func (s *start) running() bool {
 // not; nothing for a scratch VM. The mount type that goes with them is
 // reverse-sshfs, where the builtin SFTP server serves the shares alone.
 //
+// legacyEnvironmentDir reports whether this start's directory is the profile's
+// internal environment folder, which stays at its host-spelled guest path.
+func (s *start) legacyEnvironmentDir() bool {
+	return s.app != nil && s.isEnvironmentDir(s.dir)
+}
+
+// guestDir is the directory the guest uses for this start: a real project is
+// mounted below /workspace on macOS, while the internal environment folder
+// keeps its legacy spelling.
+func (s *start) guestDir() string {
+	if s.legacyEnvironmentDir() {
+		return paths.Guest(s.dir)
+	}
+	return paths.Project(s.dir)
+}
+
 // Built once per mode, so its warnings show once.
 func (s *start) shares(writable bool) ([]vm.Mount, []mounts.FileMount) {
 	if s.opts.Scratch {
@@ -63,7 +79,7 @@ func (s *start) shares(writable bool) ([]vm.Mount, []mounts.FileMount) {
 		return s.built, s.builtFiles
 	}
 	s.built, s.builtFiles = mounts.Build(mounts.Shares{
-		VM: s.name, Dir: s.dir, Writable: writable,
+		VM: s.name, Dir: s.dir, LegacyDir: s.legacyEnvironmentDir(), Writable: writable,
 		Entries: s.entries(s.dir, s.io.Stderr), StateDir: string(s.state), Warn: s.io.Stderr,
 	})
 	s.builtKey = key
@@ -493,7 +509,7 @@ func (s *start) ensureRunningLocked() error {
 	if isCageMode() && wasRunning && !s.opts.Scratch {
 		currentRoot := false
 		for _, mount := range inst.Mounts {
-			currentRoot = currentRoot || paths.Equal(paths.Host(mount.Location), paths.Host(s.dir)) && mount.MountPoint == paths.Project(s.dir)
+			currentRoot = currentRoot || paths.Equal(paths.Host(mount.Location), paths.Host(s.dir)) && mount.MountPoint == s.guestDir()
 		}
 		if !currentRoot {
 			s.warnf("下载目录与运行中的文件共享不一致。请先保存工作，运行 cage stop 后重新启动；项目文件、会话和登录状态会保留。")
@@ -602,7 +618,7 @@ func (s *start) boot() error {
 // the terminal's terminfo, runs the runtime scripts and binds single files.
 func (s *start) afterBoot(isNew, wasRunning, wantWritable bool) error {
 	o := s.opts
-	guest := paths.Project(s.dir)
+	guest := s.guestDir()
 	var guestEnv, guestRuntime, projectRuntime, payload string
 	if o.Scratch {
 		if code, err := s.shellRun(nil, "", "sh", "-c", `sudo install -d -o "$(id -u)" -g "$(id -g)" "$1"`, "sh", guest); err != nil || code != 0 {
@@ -727,7 +743,7 @@ func (s *start) afterBoot(isNew, wasRunning, wantWritable bool) error {
 		if err != nil {
 			return err
 		}
-		code, err := s.shellRun(strings.NewReader(cfg.EnvironmentScript()), paths.Project(s.dir), "bash", "-s")
+		code, err := s.shellRun(strings.NewReader(cfg.EnvironmentScript()), s.guestDir(), "bash", "-s")
 		if err != nil || code != 0 {
 			return fmt.Errorf("cage environment could not be applied (exit %d): %w", code, err)
 		}
@@ -786,7 +802,7 @@ func (s *start) runHostScript(path string) {
 		return
 	}
 	interp := runscript.Interpreter(b)
-	s.shellRun(strings.NewReader(env.StripCR(b)), paths.Project(s.dir), "zsh", "-lc", "exec "+interp+" -s")
+	s.shellRun(strings.NewReader(env.StripCR(b)), s.guestDir(), "zsh", "-lc", "exec "+interp+" -s")
 }
 
 // shellRun runs args in the VM, its output on the command's, and returns

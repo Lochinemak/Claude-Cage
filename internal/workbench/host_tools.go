@@ -623,7 +623,7 @@ func (s *Server) guestActiveProjectDir() string {
 	if hostDir == "" {
 		return ""
 	}
-	return projectGuestPath(hostDir)
+	return s.workspaceGuestPath(hostDir)
 }
 
 // missingProgramMessage explains what runtime is missing on this computer and

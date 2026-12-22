@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 	"github.com/Lee-xeo/Claude-Cage/internal/vm"
 )
 
@@ -99,7 +98,7 @@ func (s *start) probe(payload, guestEnv, guestRuntime string) (probeResult, erro
 	ctx, cancel := context.WithTimeout(s.ctx, 30*time.Second)
 	defer cancel()
 	code, err := b.Shell(ctx, s.name, vm.ShellOpts{
-		Args:  []string{"sh", "-c", probeScript, "sh", paths.Project(s.dir), guestEnv, guestRuntime, token},
+		Args:  []string{"sh", "-c", probeScript, "sh", s.guestDir(), guestEnv, guestRuntime, token},
 		Stdin: strings.NewReader(in), Stdout: &out, Stderr: io.Discard,
 	})
 	if ctx.Err() != nil {

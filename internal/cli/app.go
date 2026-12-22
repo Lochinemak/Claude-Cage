@@ -36,6 +36,13 @@ type app struct {
 	backErr     error
 }
 
+// isEnvironmentDir reports whether dir is this profile's internal transfer
+// directory. That directory is a guest-local workspace mounted at its legacy
+// host-spelled path, never a user project moved below /workspace.
+func (e *app) isEnvironmentDir(dir string) bool {
+	return e != nil && e.cageProfile != "" && paths.Equal(paths.Host(cage.EnvironmentDir(e.cageProfile)), paths.Host(dir))
+}
+
 // backend is made on first use: most commands never need Lima. The first
 // use by a command that changes VMs also moves 0.2's VMs (migrateOld).
 func (e *app) backend() (vm.Backend, error) {

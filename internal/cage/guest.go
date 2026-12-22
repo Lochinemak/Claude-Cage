@@ -459,7 +459,7 @@ func legacyHomeLink() string {
 	return "if [ ! -e " + q(home) + " ] && [ ! -L " + q(home) + " ]; then\n" +
 		"  sudo mkdir -p -- " + q(path.Dir(home)) + " && sudo ln -sfn /workspace -- " + q(home) + "\n" +
 		"elif [ -d " + q(home) + " ] && [ ! -L " + q(home) + " ] && ! mountpoint -q -- " + q(home) + " && [ -z \"$(sudo find " + q(home) + " \\( -type f -o -type l \\) -print -quit)\" ]; then\n" +
-		"  if sudo find " + q(home) + " -depth -type d -empty -delete; then sudo ln -sfn /workspace -- " + q(home) + "; fi\n" +
+		"  if sudo find " + q(home) + " -depth -type d -empty -delete 2>/dev/null; then sudo ln -sfn /workspace -- " + q(home) + "; fi\n" +
 		"fi\n"
 }
 

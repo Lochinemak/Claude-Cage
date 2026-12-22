@@ -21,7 +21,7 @@ func TestLegacyHomeLinkOnDarwin(t *testing.T) {
 		"if [ ! -e /Users/alice ] && [ ! -L /Users/alice ]; then",
 		"sudo mkdir -p -- /Users && sudo ln -sfn /workspace -- /Users/alice",
 		"! mountpoint -q -- /Users/alice && [ -z \"$(sudo find /Users/alice \\( -type f -o -type l \\) -print -quit)\" ]",
-		"if sudo find /Users/alice -depth -type d -empty -delete; then sudo ln -sfn /workspace -- /Users/alice; fi",
+		"if sudo find /Users/alice -depth -type d -empty -delete 2>/dev/null; then sudo ln -sfn /workspace -- /Users/alice; fi",
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("legacyHomeLink() missing %q:\n%s", want, script)

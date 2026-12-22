@@ -47,7 +47,7 @@ func (s *Server) promoteMobileConversation(ctx context.Context, id string) error
 		}
 		args := mobileIdentityCommand(prefix, []string{"--cage-verify", "--setting-sources", "user", "--resume", record.CLIID})
 		// Match the login environment and project of the original mobile turn.
-		body := "exec 1>&3 3>&-; cd -- " + shellescape.Quote(projectGuestPath(record.Workspace)) + " && exec " + shellescape.QuoteCommand(args)
+		body := "exec 1>&3 3>&-; cd -- " + shellescape.Quote(s.workspaceGuestPath(record.Workspace)) + " && exec " + shellescape.QuoteCommand(args)
 		command := "exec /bin/bash -c " + shellescape.Quote("exec 3>&1 1>&2; exec /bin/bash -lc "+shellescape.Quote(body))
 		check, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
@@ -84,7 +84,7 @@ func (s *Server) promoteMobileConversation(ctx context.Context, id string) error
 	}
 	record.LegacyTurns = append([]mobileTurn(nil), record.Turns...)
 	record.Terminal, record.Account, record.Launcher = true, selection, launcher
-	record.GuestConfig, record.GuestWorkspace = config, projectGuestPath(record.Workspace)
+	record.GuestConfig, record.GuestWorkspace = config, s.workspaceGuestPath(record.Workspace)
 	record.changed()
 	return writePrivate(mobileRecordPath(s.profile, id), record)
 }

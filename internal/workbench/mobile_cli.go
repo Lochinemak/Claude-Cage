@@ -74,8 +74,8 @@ func (s *Server) mobileRunner(prefix []string, accountID string) cliconversation
 		// The login shell supplies the guest's PATH and Claude provider configuration.
 		// Shell startup output goes to stderr so stdout contains only CLI JSON.
 		login := `exec 3>&1 1>&2; exec /bin/bash -lc ` + shellescape.Quote(`exec 1>&3 3>&-; cd -- "$1" && shift && exec "$@"`) + ` "$0" "$@"`
-		argv := []string{"/usr/bin/python3", "-I", "-c", mobileSupervisor, projectGuestPath(workspace), "/bin/bash", "-c",
-			login, "cage-mobile-cli", projectGuestPath(workspace)}
+		argv := []string{"/usr/bin/python3", "-I", "-c", mobileSupervisor, s.workspaceGuestPath(workspace), "/bin/bash", "-c",
+			login, "cage-mobile-cli", s.workspaceGuestPath(workspace)}
 		argv = append(argv, mobileIdentityCommand(prefix, args)...)
 		command := "exec " + shellescape.QuoteCommand(argv)
 		if accountID != "" {

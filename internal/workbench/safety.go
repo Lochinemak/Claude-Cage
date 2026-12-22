@@ -926,7 +926,7 @@ func (s *Server) inspectVMLayout() (bool, bool) {
 	shares := len(spec.Mounts) == 1 && spec.MountType == "reverse-sshfs"
 	if shares {
 		m := spec.Mounts[0]
-		shares = paths.Equal(paths.Host(m.Location), paths.Host(workspace)) && m.MountPoint == projectGuestPath(workspace) && m.Writable && m.SSHFS.Driver == "builtin"
+		shares = paths.Equal(paths.Host(m.Location), paths.Host(workspace)) && m.MountPoint == s.workspaceGuestPath(workspace) && m.Writable && m.SSHFS.Driver == "builtin"
 	}
 	return shares, len(spec.Networks) == 0
 }
