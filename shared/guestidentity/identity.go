@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -64,46 +65,72 @@ type Identity struct {
 // Persist its result at creation; reconnecting must reuse the saved identity.
 func New() (*Identity, error) { return generate(rand.Reader) }
 
-// NewForOS generates a hardware-coherent identity tailored for guestOS.
-// For "linux", hostnames are lowercase Linux-style OEM names (never DESKTOP-/LAPTOP-)
-// and firmware/ACPI/battery/NIC fields describe a real physical laptop.
+// NewForOS generates a hardware-coherent identity tailored for guestOS on the
+// current host architecture. For "linux", hostnames are lowercase Linux-style
+// names (never DESKTOP-/LAPTOP-) and firmware/ACPI/battery/NIC fields describe
+// a real physical laptop matching the architecture.
 func NewForOS(guestOS string) (*Identity, error) {
-	id, err := generate(rand.Reader)
+	return NewForOSForArch(guestOS, runtime.GOARCH)
+}
+
+// NewForOSForArch generates a hardware-coherent identity tailored for guestOS
+// and target arch (for example "amd64"/"x86_64" or "arm64"/"aarch64").
+func NewForOSForArch(guestOS, arch string) (*Identity, error) {
+	return newForOSForArch(rand.Reader, guestOS, arch)
+}
+
+func isARM64Arch(arch string) bool {
+	return strings.EqualFold(arch, "arm64") || strings.EqualFold(arch, "aarch64")
+}
+
+func newForOSForArch(random io.Reader, guestOS, arch string) (*Identity, error) {
+	id, err := generate(random)
 	if err != nil {
 		return nil, err
 	}
 	if strings.EqualFold(guestOS, "linux") || guestOS == "" {
-		catalog, err := loadHardwareCatalog()
+		guestMAC, err := generatePhysicalMAC(random, physicalNICOUIs)
 		if err != nil {
 			return nil, err
 		}
-		idx, err := randomIndex(rand.Reader, len(catalog.computers))
-		if err != nil {
-			return nil, err
-		}
-		profile := catalog.computers[idx]
-		hostname, err := generateLinuxHostname(rand.Reader, profile)
-		if err != nil {
-			return nil, err
-		}
-		id.Hostname = hostname
-		guestMAC, err := generatePhysicalMAC(rand.Reader, physicalNICOUIs)
-		if err != nil {
-			return nil, err
-		}
-		gatewayMAC, err := generatePhysicalMAC(rand.Reader, routerOUIs)
+		gatewayMAC, err := generatePhysicalMAC(random, routerOUIs)
 		if err != nil {
 			return nil, err
 		}
 		for gatewayMAC == guestMAC {
-			gatewayMAC, err = generatePhysicalMAC(rand.Reader, routerOUIs)
+			gatewayMAC, err = generatePhysicalMAC(random, routerOUIs)
 			if err != nil {
 				return nil, err
 			}
 		}
 		id.MACAddress = guestMAC
 		id.GatewayMACAddress = gatewayMAC
-		if err := populateHardwareProfile(rand.Reader, id, profile); err != nil {
+		if isARM64Arch(arch) {
+			hostname, err := generateNeutralLinuxHostname(random)
+			if err != nil {
+				return nil, err
+			}
+			id.Hostname = hostname
+			if err := populateARM64HardwareProfile(random, id); err != nil {
+				return nil, err
+			}
+			return id, nil
+		}
+		catalog, err := loadHardwareCatalog()
+		if err != nil {
+			return nil, err
+		}
+		idx, err := randomIndex(random, len(catalog.computers))
+		if err != nil {
+			return nil, err
+		}
+		profile := catalog.computers[idx]
+		hostname, err := generateLinuxHostname(random, profile)
+		if err != nil {
+			return nil, err
+		}
+		id.Hostname = hostname
+		if err := populateHardwareProfile(random, id, profile); err != nil {
 			return nil, err
 		}
 	}

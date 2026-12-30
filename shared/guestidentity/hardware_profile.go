@@ -696,33 +696,15 @@ func generateLinuxHostname(random io.Reader, profile hardwareProfile) (string, e
 		}
 		hostname = vendor + "-" + strings.ToLower(raw)
 	case 2:
-		handle, err := pickString(random, hostnameHandles)
+		hostname, err = generateNeutralLinuxHostnameStyle(random, 0)
 		if err != nil {
 			return "", err
 		}
-		role, err := pickString(random, hostnameRoles)
-		if err != nil {
-			return "", err
-		}
-		raw, err := randomHostnameSuffix(random, 4)
-		if err != nil {
-			return "", err
-		}
-		hostname = handle + "-" + role + "-" + strings.ToLower(raw)
 	case 3:
-		distro, err := pickString(random, hostnameDistro)
+		hostname, err = generateNeutralLinuxHostnameStyle(random, 1)
 		if err != nil {
 			return "", err
 		}
-		suffixLen, err := randomIndex(random, 2) // 4..5
-		if err != nil {
-			return "", err
-		}
-		raw, err := randomHostnameSuffix(random, 4+suffixLen)
-		if err != nil {
-			return "", err
-		}
-		hostname = distro + "-" + strings.ToLower(raw)
 	case 4:
 		prefix := strings.ToLower(profile.prefix)
 		if len(prefix) > 9 {
@@ -738,6 +720,57 @@ func generateLinuxHostname(random io.Reader, profile hardwareProfile) (string, e
 		}
 		hostname = prefix + strings.ToLower(raw)
 	default:
+		hostname, err = generateNeutralLinuxHostnameStyle(random, 2)
+		if err != nil {
+			return "", err
+		}
+	}
+	return finalizeLinuxHostname(hostname)
+}
+
+func generateNeutralLinuxHostname(random io.Reader) (string, error) {
+	style, err := randomIndex(random, 3)
+	if err != nil {
+		return "", err
+	}
+	hostname, err := generateNeutralLinuxHostnameStyle(random, style)
+	if err != nil {
+		return "", err
+	}
+	return finalizeLinuxHostname(hostname)
+}
+
+func generateNeutralLinuxHostnameStyle(random io.Reader, style int) (string, error) {
+	switch style {
+	case 0:
+		handle, err := pickString(random, hostnameHandles)
+		if err != nil {
+			return "", err
+		}
+		role, err := pickString(random, hostnameRoles)
+		if err != nil {
+			return "", err
+		}
+		raw, err := randomHostnameSuffix(random, 4)
+		if err != nil {
+			return "", err
+		}
+		return handle + "-" + role + "-" + strings.ToLower(raw), nil
+	case 1:
+		distro, err := pickString(random, hostnameDistro)
+		if err != nil {
+			return "", err
+		}
+		suffixLen, err := randomIndex(random, 2) // 4..5
+		if err != nil {
+			return "", err
+		}
+		raw, err := randomHostnameSuffix(random, 4+suffixLen)
+		if err != nil {
+			return "", err
+		}
+		return distro + "-" + strings.ToLower(raw), nil
+	default:
 		w1, err := pickString(random, hostnameWords1)
 		if err != nil {
 			return "", err
@@ -750,8 +783,11 @@ func generateLinuxHostname(random io.Reader, profile hardwareProfile) (string, e
 		if err != nil {
 			return "", err
 		}
-		hostname = w1 + "-" + w2 + "-" + strings.ToLower(raw)
+		return w1 + "-" + w2 + "-" + strings.ToLower(raw), nil
 	}
+}
+
+func finalizeLinuxHostname(hostname string) (string, error) {
 	if len(hostname) > 15 {
 		hostname = strings.TrimRight(hostname[:15], "-")
 	}
@@ -759,4 +795,332 @@ func generateLinuxHostname(random io.Reader, profile hardwareProfile) (string, e
 		return "", fmt.Errorf("generated linux hostname %q invalid", hostname)
 	}
 	return hostname, nil
+}
+
+type arm64MemSpec struct {
+	manufacturer string
+	partNumber   string
+}
+
+type arm64OEMTemplate struct {
+	vendor            string
+	models            []string
+	families          []string
+	biosVendor        string
+	biosPrefixes      []string
+	acpiOEMID         string
+	acpiTableIDs      []string
+	boardPrefixes     []string
+	hwVersions        []string
+	skuPrefixes       []string
+	batteryMfrs       []string
+	batteryModels     []string
+	batteryMinMWh     int
+	batteryMaxMWh     int
+	batteryVoltagesMV []int
+}
+
+var arm64MemSpecs = []arm64MemSpec{
+	{manufacturer: "Samsung", partNumber: "K3KL9L90CM-MGCT"},
+	{manufacturer: "SK Hynix", partNumber: "H58G66AK8BX067"},
+	{manufacturer: "Micron Technology", partNumber: "MT62F2G32D4DS-026"},
+}
+
+var (
+	arm64MemSpeeds   = []int{6400, 7467, 8448}
+	arm64MemLocators = []string{"OnBoard-0", "ChannelA-LPDDR5", "DRAM0"}
+	arm64MemBanks    = []string{"BANK 0", "P0 CHANNEL A"}
+)
+
+// Real ARM64 laptops with UEFI/ACPI Linux support. Every string is strictly
+// comma-free because Identity.Validate rejects commas.
+var arm64OEMTemplates = []arm64OEMTemplate{
+	{
+		vendor:            "LENOVO",
+		models:            []string{"ThinkPad X13s Gen 1", "ThinkPad T14s Gen 6", "Yoga Slim 7x 14Q8X9", "ThinkBook 16 G7 QOY"},
+		families:          []string{"ThinkPad", "Yoga", "ThinkBook"},
+		biosVendor:        "LENOVO",
+		biosPrefixes:      []string{"N3HET", "N42ET", "NYCN"},
+		acpiOEMID:         "LENOVO",
+		acpiTableIDs:      []string{"TP-N3H  ", "TP-N42  ", "CB-01   "},
+		boardPrefixes:     []string{"21BX", "21N1", "83ED", "21NH"},
+		hwVersions:        []string{"ThinkPad", "Not Specified", "Rev 1.0"},
+		skuPrefixes:       []string{"LENOVO_MT_", "TP_"},
+		batteryMfrs:       []string{"Celxpert", "Sunwoda", "LGC"},
+		batteryModels:     []string{"5B10W51870", "5B11N52041", "5B11M90012"},
+		batteryMinMWh:     51500,
+		batteryMaxMWh:     70000,
+		batteryVoltagesMV: []int{11520, 11550, 15400, 15440},
+	},
+	{
+		vendor:            "Dell Inc.",
+		models:            []string{"XPS 13 9345", "Latitude 7455", "Inspiron 14 Plus 7441"},
+		families:          []string{"XPS", "Latitude", "Inspiron"},
+		biosVendor:        "Dell Inc.",
+		biosPrefixes:      []string{"1.4.", "1.6.", "1.8."},
+		acpiOEMID:         "DELL  ",
+		acpiTableIDs:      []string{"DELLSYS ", "CBX3   "},
+		boardPrefixes:     []string{"0T9J", "0K4M", "0V2N"},
+		hwVersions:        []string{"A00", "A01", "Not Specified"},
+		skuPrefixes:       []string{"0C", "0D", "0E"},
+		batteryMfrs:       []string{"LGC", "SMP", "BYD"},
+		batteryModels:     []string{"DELL 6V3N2", "DELL 4K1VM23", "DELL R8D7N"},
+		batteryMinMWh:     54000,
+		batteryMaxMWh:     55000,
+		batteryVoltagesMV: []int{11400, 11520, 15200},
+	},
+	{
+		vendor:            "HP",
+		models:            []string{"HP EliteBook Ultra G1q 14", "HP OmniBook X 14"},
+		families:          []string{"HP EliteBook", "HP OmniBook"},
+		biosVendor:        "HP",
+		biosPrefixes:      []string{"W81 Ver. 01.", "W82 Ver. 01."},
+		acpiOEMID:         "HPQOEM",
+		acpiTableIDs:      []string{"SLIC-MPC", "8C9A    "},
+		boardPrefixes:     []string{"8C9A", "8C9B", "8D12"},
+		hwVersions:        []string{"SBKPF", "Not Specified"},
+		skuPrefixes:       []string{"A1", "A2", "9Z"},
+		batteryMfrs:       []string{"Hewlett-Packard", "SMP", "LGC"},
+		batteryModels:     []string{"WK04059XL", "SS03051XL", "RO04056XL"},
+		batteryMinMWh:     59000,
+		batteryMaxMWh:     59500,
+		batteryVoltagesMV: []int{11550, 15400, 15440},
+	},
+	{
+		vendor:            "ASUSTeK COMPUTER INC.",
+		models:            []string{"Vivobook S 15 S5507QA", "Zenbook A14 UX3407QA", "ProArt PZ13 HT5306QA"},
+		families:          []string{"Vivobook", "Zenbook", "ProArt"},
+		biosVendor:        "American Megatrends Inc.",
+		biosPrefixes:      []string{"S5507QA.", "UX3407QA.", "HT5306QA."},
+		acpiOEMID:         "_ASUS_",
+		acpiTableIDs:      []string{"Notebook", "A M I   "},
+		boardPrefixes:     []string{"S5507", "UX3407", "HT5306"},
+		hwVersions:        []string{"1.0", "Rev 1.0"},
+		skuPrefixes:       []string{"90NB", "UX"},
+		batteryMfrs:       []string{"ASUSTeK", "Coslight"},
+		batteryModels:     []string{"C31N2311", "C41N2301", "C31N2208"},
+		batteryMinMWh:     70000,
+		batteryMaxMWh:     70500,
+		batteryVoltagesMV: []int{11610, 15400, 15440},
+	},
+	{
+		vendor:            "Acer",
+		models:            []string{"Swift 14 AI SF14-11", "Swift Go 14 AI"},
+		families:          []string{"Swift", "Swift Go"},
+		biosVendor:        "Insyde Corp.",
+		biosPrefixes:      []string{"V1.0", "V1.1", "V1.2"},
+		acpiOEMID:         "ACRSYS",
+		acpiTableIDs:      []string{"ACRPRDCT", "INSYDE  "},
+		boardPrefixes:     []string{"SF14Q", "SFG14Q"},
+		hwVersions:        []string{"V1.04", "1.0", "Not Specified"},
+		skuPrefixes:       []string{"NX.", "00000000"},
+		batteryMfrs:       []string{"SMP", "LGC", "Simplo"},
+		batteryModels:     []string{"AP23A8L", "AP21D8M"},
+		batteryMinMWh:     65000,
+		batteryMaxMWh:     75000,
+		batteryVoltagesMV: []int{11400, 15400},
+	},
+	{
+		vendor:            "SAMSUNG ELECTRONICS CO. LTD.",
+		models:            []string{"Galaxy Book4 Edge 14", "Galaxy Book4 Edge 16"},
+		families:          []string{"Galaxy Book"},
+		biosVendor:        "American Megatrends Inc.",
+		biosPrefixes:      []string{"P02QGM.", "P04QGM.", "P06QGM."},
+		acpiOEMID:         "SECCSD",
+		acpiTableIDs:      []string{"BOOK4EDG", "LH43STAR"},
+		boardPrefixes:     []string{"NP940XMA", "NP960XMA"},
+		hwVersions:        []string{"P02QGM", "1.0"},
+		skuPrefixes:       []string{"SCAI-"},
+		batteryMfrs:       []string{"SDI", "Samsung SDI"},
+		batteryModels:     []string{"AA-PBMN4VN", "EB-B940ABY"},
+		batteryMinMWh:     55900,
+		batteryMaxMWh:     61800,
+		batteryVoltagesMV: []int{15440, 15200},
+	},
+}
+
+func populateARM64HardwareProfile(random io.Reader, id *Identity) error {
+	tmplIdx, err := randomIndex(random, len(arm64OEMTemplates))
+	if err != nil {
+		return err
+	}
+	tmpl := arm64OEMTemplates[tmplIdx]
+	model, err := pickString(random, tmpl.models)
+	if err != nil {
+		return err
+	}
+	family, err := pickString(random, tmpl.families)
+	if err != nil {
+		return err
+	}
+	acpiTableID, err := pickString(random, tmpl.acpiTableIDs)
+	if err != nil {
+		return err
+	}
+	biosPrefix, err := pickString(random, tmpl.biosPrefixes)
+	if err != nil {
+		return err
+	}
+	boardPrefix, err := pickString(random, tmpl.boardPrefixes)
+	if err != nil {
+		return err
+	}
+	hwVersion, err := pickString(random, tmpl.hwVersions)
+	if err != nil {
+		return err
+	}
+	skuPrefix, err := pickString(random, tmpl.skuPrefixes)
+	if err != nil {
+		return err
+	}
+	memIdx, err := randomIndex(random, len(arm64MemSpecs))
+	if err != nil {
+		return err
+	}
+	memSpec := arm64MemSpecs[memIdx]
+	memSpeed, err := pickInt(random, arm64MemSpeeds)
+	if err != nil {
+		return err
+	}
+	memLocator, err := pickString(random, arm64MemLocators)
+	if err != nil {
+		return err
+	}
+	memBank, err := pickString(random, arm64MemBanks)
+	if err != nil {
+		return err
+	}
+	diskModel, err := pickString(random, nvmeDiskModels)
+	if err != nil {
+		return err
+	}
+	batMfr, err := pickString(random, tmpl.batteryMfrs)
+	if err != nil {
+		return err
+	}
+	batModel, err := pickString(random, tmpl.batteryModels)
+	if err != nil {
+		return err
+	}
+	batVoltage, err := pickInt(random, tmpl.batteryVoltagesMV)
+	if err != nil {
+		return err
+	}
+	aslIdx, err := randomIndex(random, len(acpiASLRevs))
+	if err != nil {
+		return err
+	}
+	monthIdx, err := randomIndex(random, 12)
+	if err != nil {
+		return err
+	}
+	dayIdx, err := randomIndex(random, 28)
+	if err != nil {
+		return err
+	}
+	yearIdx, err := randomIndex(random, 3)
+	if err != nil {
+		return err
+	}
+	chargeOffset, err := randomIndex(random, 60) // 32..91
+	if err != nil {
+		return err
+	}
+	healthOffset, err := randomIndex(random, 12) // 88..99
+	if err != nil {
+		return err
+	}
+	rateOffset, err := randomIndex(random, 10401) // 4200..14600
+	if err != nil {
+		return err
+	}
+	memSerial, err := randomSafeCode(random, "", 10)
+	if err != nil {
+		return err
+	}
+	diskSerialLen, err := randomIndex(random, 5) // 12..16
+	if err != nil {
+		return err
+	}
+	diskSerial, err := randomSafeCode(random, "", 12+diskSerialLen)
+	if err != nil {
+		return err
+	}
+	batSerial, err := randomSafeCode(random, "", 10)
+	if err != nil {
+		return err
+	}
+	boardProduct, err := randomSafeCode(random, boardPrefix, 4)
+	if err != nil {
+		return err
+	}
+	hardwareSKU, err := randomSafeCode(random, skuPrefix, 4)
+	if err != nil {
+		return err
+	}
+	biosRev, err := randomIndex(random, 40)
+	if err != nil {
+		return err
+	}
+	assetStyle, err := randomIndex(random, 4)
+	if err != nil {
+		return err
+	}
+	var assetTag string
+	if assetStyle < len(assetTagDefaults) {
+		assetTag = assetTagDefaults[assetStyle]
+	} else {
+		tagSuffix, err := randomSafeCode(random, "", 6)
+		if err != nil {
+			return err
+		}
+		assetTag = tagSuffix
+	}
+
+	id.HardwareVendor = tmpl.vendor
+	id.HardwareProduct = model
+	id.HardwareFamily = family
+	id.HardwareSKU = hardwareSKU
+	id.HardwareVersion = hwVersion
+	id.BoardVendor = tmpl.vendor
+	id.BoardProduct = boardProduct
+	id.BoardVersion = hwVersion
+	id.BIOSVendor = tmpl.biosVendor
+	id.BIOSVersion = fmt.Sprintf("%s%02d", biosPrefix, 10+biosRev)
+	id.BIOSDate = fmt.Sprintf("%02d/%02d/%04d", monthIdx+1, dayIdx+1, 2024+yearIdx)
+	id.ChassisVendor = tmpl.vendor
+	id.ChassisAssetTag = assetTag
+	// Leave CPU SMBIOS Type 4 empty on ARM64 rather than injecting Intel/AMD
+	// x86 CPU strings and sockets that contradict the aarch64 kernel/CPU.
+	id.CPUManufacturer = ""
+	id.CPUVersion = ""
+	id.CPUSocket = ""
+	id.MemoryManufacturer = memSpec.manufacturer
+	id.MemoryPartNumber = memSpec.partNumber
+	id.MemorySerial = memSerial
+	id.MemorySpeed = memSpeed
+	id.MemoryLocator = memLocator
+	id.MemoryBank = memBank
+	id.DiskModel = diskModel
+	id.DiskSerial = diskSerial
+	id.ACPIOEMID = tmpl.acpiOEMID
+	id.ACPIOEMTableID = acpiTableID
+	id.ACPIASLRev = acpiASLRevs[aslIdx]
+	id.PowerProfile = "battery"
+	id.BatteryManufacturer = batMfr
+	id.BatteryModel = batModel
+	id.BatterySerial = batSerial
+	id.BatteryDesignMWh = tmpl.batteryMinMWh
+	if tmpl.batteryMaxMWh > tmpl.batteryMinMWh {
+		delta, err := randomIndex(random, tmpl.batteryMaxMWh-tmpl.batteryMinMWh+1)
+		if err != nil {
+			return err
+		}
+		id.BatteryDesignMWh = tmpl.batteryMinMWh + delta
+	}
+	id.BatteryDesignMV = batVoltage
+	id.BatteryHealthPct = 88 + healthOffset
+	id.BatteryChargePct = 32 + chargeOffset
+	id.BatteryRateMW = 4200 + rateOffset
+	return nil
 }

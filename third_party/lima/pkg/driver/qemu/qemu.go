@@ -1111,7 +1111,7 @@ func cmdline(ctx context.Context, cfg Config, workingDir *string) (exe string, a
 		}
 	}
 
-	args = append(args, guestIdentityArgsWithFirmware(y.GuestIdentity, !noFirmware)...)
+	args = append(args, guestIdentityArgsWithFirmwareAndArch(y.GuestIdentity, !noFirmware, *y.Arch)...)
 
 	// QEMU process
 	args = append(args, "-name", "lima-"+cfg.Name)
@@ -1136,6 +1136,20 @@ func guestIdentityArgs(identity *guestidentity.Identity) []string {
 }
 
 func guestIdentityArgsWithFirmware(identity *guestidentity.Identity, uefi bool) []string {
+	return guestIdentityArgsWithFirmwareAndArch(identity, uefi, "")
+}
+
+func isX86CPUMarker(manufacturer, version string) bool {
+	combined := strings.ToLower(manufacturer + " " + version)
+	for _, marker := range []string{"intel", "amd", "advanced micro devices", "ryzen", "core(tm)", "xeon", "pentium", "celeron"} {
+		if strings.Contains(combined, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func guestIdentityArgsWithFirmwareAndArch(identity *guestidentity.Identity, uefi bool, arch limatype.Arch) []string {
 	if identity == nil {
 		return nil
 	}
@@ -1176,7 +1190,7 @@ func guestIdentityArgsWithFirmware(identity *guestidentity.Identity, uefi bool) 
 		fields = appendSMBIOSField(fields, "asset", identity.ChassisAssetTag)
 		args = append(args, "-smbios", strings.Join(fields, ","))
 	}
-	if identity.CPUManufacturer != "" || identity.CPUVersion != "" {
+	if (identity.CPUManufacturer != "" || identity.CPUVersion != "") && !(arch == limatype.AARCH64 && isX86CPUMarker(identity.CPUManufacturer, identity.CPUVersion)) {
 		sockPfx := identity.CPUSocket
 		if sockPfx == "" {
 			sockPfx = "U3E1"

@@ -173,3 +173,82 @@ func TestNewForOSLinuxAllVendorsAndDiversity(t *testing.T) {
 			len(diskModels), len(voltages), len(aslRevs), len(hostnames))
 	}
 }
+
+func TestNewForOSLinuxARM64Strategy(t *testing.T) {
+	allowedVendors := map[string]bool{}
+	allowedProducts := map[string]bool{}
+	for _, tmpl := range arm64OEMTemplates {
+		allowedVendors[tmpl.vendor] = true
+		for _, model := range tmpl.models {
+			allowedProducts[model] = true
+		}
+	}
+	allowedFirstSegments := map[string]bool{}
+	for _, list := range [][]string{hostnameHandles, hostnameDistro, hostnameWords1} {
+		for _, word := range list {
+			allowedFirstSegments[word] = true
+		}
+	}
+	allowedSpeeds := map[int]bool{}
+	for _, speed := range arm64MemSpeeds {
+		allowedSpeeds[speed] = true
+	}
+	allowedLocators := map[string]bool{}
+	for _, loc := range arm64MemLocators {
+		allowedLocators[loc] = true
+	}
+
+	for _, arch := range []string{"arm64", "aarch64"} {
+		seenVendors, seenDisks, seenVoltages, seenHostnames := map[string]bool{}, map[string]bool{}, map[int]bool{}, map[string]bool{}
+		for range 200 {
+			id, err := NewForOSForArch("linux", arch)
+			if err != nil {
+				t.Fatalf("NewForOSForArch(linux, %s) failed: %v", arch, err)
+			}
+			if err := id.Validate(); err != nil {
+				t.Fatalf("NewForOSForArch(linux, %s) invalid (%v): %+v", arch, err, id)
+			}
+			if strings.ToLower(id.Hostname) != id.Hostname {
+				t.Fatalf("arm64 linux hostname not lowercase: %q", id.Hostname)
+			}
+			first, _, ok := strings.Cut(id.Hostname, "-")
+			if !ok || !allowedFirstSegments[first] {
+				t.Fatalf("arm64 linux hostname is not arch-neutral: %q", id.Hostname)
+			}
+			if id.CPUManufacturer != "" || id.CPUVersion != "" || id.CPUSocket != "" {
+				t.Fatalf("arm64 identity must not fabricate x86 CPU SMBIOS fields: mfr=%q ver=%q socket=%q",
+					id.CPUManufacturer, id.CPUVersion, id.CPUSocket)
+			}
+			if !allowedVendors[id.HardwareVendor] || !allowedProducts[id.HardwareProduct] {
+				t.Fatalf("arm64 identity used non-ARM64 hardware: %q / %q", id.HardwareVendor, id.HardwareProduct)
+			}
+			if !allowedSpeeds[id.MemorySpeed] || !allowedLocators[id.MemoryLocator] {
+				t.Fatalf("arm64 identity used non-LPDDR5X memory fields: speed=%d locator=%q", id.MemorySpeed, id.MemoryLocator)
+			}
+			mac, err := net.ParseMAC(id.MACAddress)
+			if err != nil || mac[0]&3 != 0 {
+				t.Fatalf("expected globally unique physical OUI MAC, got %q", id.MACAddress)
+			}
+			seenVendors[id.HardwareVendor] = true
+			seenDisks[id.DiskModel] = true
+			seenVoltages[id.BatteryDesignMV] = true
+			seenHostnames[id.Hostname] = true
+		}
+		if len(seenVendors) < 5 || len(seenDisks) < 5 || len(seenVoltages) < 3 || len(seenHostnames) != 200 {
+			t.Fatalf("arm64 (%s) insufficient diversity: vendors=%d disks=%d voltages=%d hostnames=%d",
+				arch, len(seenVendors), len(seenDisks), len(seenVoltages), len(seenHostnames))
+		}
+	}
+
+	// Verify x86_64 still populates CPU SMBIOS fields.
+	x86ID, err := NewForOSForArch("linux", "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := x86ID.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if x86ID.CPUManufacturer == "" || x86ID.CPUVersion == "" || x86ID.CPUSocket == "" {
+		t.Fatalf("amd64 identity missing expected CPU fields: %+v", x86ID)
+	}
+}

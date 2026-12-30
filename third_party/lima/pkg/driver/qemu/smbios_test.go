@@ -3,9 +3,11 @@ package qemu
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Lee-xeo/Claude-Cage/shared/guestidentity"
+	"github.com/lima-vm/lima/v2/pkg/limatype"
 )
 
 func TestGuestIdentityArgs(t *testing.T) {
@@ -77,5 +79,51 @@ func TestACPIOEMAndBootDiskArgs(t *testing.T) {
 	fallback := bootDiskArgs("/tmp/disk", "virtio-blk-pci", "Linux", "x86_64", `name "virtio-blk-pci"`, "", id)
 	if len(fallback) != 4 || fallback[3] != "virtio-blk-pci,drive=boot-disk,bootindex=1,serial=ABCD1234EFGH5678" {
 		t.Fatalf("unexpected fallback args: %v", fallback)
+	}
+}
+
+func TestGuestIdentityArgsArchGuard(t *testing.T) {
+	x86Like := &guestidentity.Identity{
+		UUID:               "12345678-1234-4123-8123-123456789abc",
+		BIOSVendor:         "LENOVO",
+		BIOSVersion:        "N3HET20",
+		BIOSDate:           "05/12/2025",
+		HardwareVendor:     "LENOVO",
+		HardwareProduct:    "ThinkPad X13s Gen 1",
+		SystemSerial:       "A1B2C3D4E5F6",
+		BoardVendor:        "LENOVO",
+		BoardProduct:       "21BXABCD",
+		BoardSerial:        "G7H8J9K0L1M2",
+		ChassisVendor:      "LENOVO",
+		ChassisSerial:      "N3P4Q5R6S7T8",
+		CPUManufacturer:    "Intel(R) Corporation",
+		CPUVersion:         "Intel(R) Core(TM) Ultra 7 155H",
+		CPUSocket:          "BGA1744",
+		MemoryManufacturer: "SK Hynix",
+		MemoryPartNumber:   "H58G66AK8BX067",
+		MemorySpeed:        6400,
+	}
+	hasType := func(args []string, typ string) bool {
+		for i := 0; i+1 < len(args); i++ {
+			if args[i] == "-smbios" && strings.HasPrefix(args[i+1], typ+",") {
+				return true
+			}
+		}
+		return false
+	}
+
+	armArgs := guestIdentityArgsWithFirmwareAndArch(x86Like, true, limatype.AARCH64)
+	if hasType(armArgs, "type=4") {
+		t.Fatalf("aarch64 unexpectedly emitted x86 SMBIOS type=4: %v", armArgs)
+	}
+	for _, wantType := range []string{"type=0", "type=1", "type=2", "type=3", "type=17"} {
+		if !hasType(armArgs, wantType) {
+			t.Fatalf("aarch64 missing expected SMBIOS %s: %v", wantType, armArgs)
+		}
+	}
+
+	x86Args := guestIdentityArgsWithFirmwareAndArch(x86Like, true, limatype.X8664)
+	if !hasType(x86Args, "type=4") {
+		t.Fatalf("x86_64 missing expected SMBIOS type=4: %v", x86Args)
 	}
 }
