@@ -226,6 +226,20 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 			}
 			return nil
 		}
+		// The operation lock and the ownership checks above also apply to
+		// switching windows. Never re-provision a live shared display just
+		// to raise its Desktop or browser. URL delivery stays on its own path.
+		if (action == "start" || action == "browser") && owner.hasBrowser() && owner.BrowserInstanceID == id {
+			switchCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+			out, err := s.guestQuick(switchCtx, accountWindowScript(id, browser))
+			cancel()
+			if err != nil || (len(out) != 0 && string(out) != "cold") {
+				return errors.New("未能切换到所选窗口，请确认应用仍在运行")
+			}
+			if len(out) == 0 {
+				return nil
+			}
+		}
 		if browser {
 			if owner.BrowserRemoved || owner.BrowserInstanceID != id {
 				return errors.New("此账号没有独立浏览器配置")
@@ -237,6 +251,21 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 		}
 		return s.changeAccountDesktop(ctx, id, owner, action)
 	})
+}
+
+// A standalone browser needs the normal startup path to become a Desktop.
+// Only an explicitly inactive display falls through. A failed activation
+// must not be reported as a successful launch or replayed as another open.
+func accountWindowScript(id string, browser bool) string {
+	arg := "--show-desktop"
+	if browser {
+		arg = "--stdin </dev/null"
+	}
+	return `run=/run/desktop-` + id + `
+if test -S "$run/account-browser.sock" && test ! -f "$run/browser-only" && systemctl is-active --quiet desktop-` + id + `.service; then
+  exec /usr/bin/python3 -I ` + accountBrowserOpener + ` --account-id ` + id + ` ` + arg + `
+fi
+printf cold`
 }
 
 // accountDesktopCredentials reads the password, whether native input is
@@ -302,10 +331,7 @@ func (s *Server) changeAccountDesktop(parent context.Context, instance string, a
 			return err
 		}
 		defer clear(key)
-		support := cage.DesktopFileSupportScript() + cage.AccountBrowserSupportScript()
-		if action != "browser" {
-			support += cage.DesktopAuthorizationImportScript()
-		}
+		support := cage.DesktopFileSupportScript() + cage.AccountBrowserSupportScript() + cage.DesktopAuthorizationImportScript()
 		if validClaudeID(instance) {
 			s.mu.Lock()
 			prefs := s.preferences
@@ -333,9 +359,9 @@ mv -f "$dir/browser.json.new" "$dir/browser.json"
 		code = "default"
 	}
 	if starting && action != "browser" && validClaudeID(instance) && s.hostToolsServing() {
-		prep := fmt.Sprintf("umask 077\nmkdir -p \"$HOME/.local/share/desktop-profiles/%s/data\"", instance)
+		prep := fmt.Sprintf("umask 077\nbase=\"$HOME/.local/share/desktop-profiles/%s\"\nif [ -d \"$base/data\" ] && [ ! -e \"$base/home/.config/Claude\" ]; then mkdir -p \"$base/home/.config\" && mv \"$base/data\" \"$base/home/.config/Claude\"; fi\nmkdir -p \"$base/home/.config/Claude\"", instance)
 		if code == "default" {
-			prep += fmt.Sprintf(" \"$HOME/.local/share/desktop-profiles/%s/code\"", instance)
+			prep += " \"$base/code\""
 		}
 		if prepErr := s.runDesktopScript("set -euo pipefail\n"+prep+"\n", 15*time.Second); prepErr == nil {
 			s.syncHostToolsConfigNow(parent)
@@ -351,7 +377,11 @@ mv -f "$dir/browser.json.new" "$dir/browser.json"
 	if account.BrowserProfile || action == "start" && validClaudeID(instance) {
 		profile = "persistent"
 	}
-	command := fmt.Sprintf("exec /bin/bash -c %s -- %s %s %s %s %s", shellescape.Quote(linuxAccountDesktop), instance, code, scope, profile, action)
+	observe := "0"
+	if action == "start" && (account.ID == "" || account.Email == "" || account.DesktopStatus != "ready" || account.Rebind != nil || account.DesktopInstanceID != instance) {
+		observe = "1"
+	}
+	command := fmt.Sprintf("exec /bin/bash -c %s -- %s %s %s %s %s %s", shellescape.Quote(linuxAccountDesktop), instance, code, scope, profile, action, observe)
 	cmd := s.link().sshProgram(ctx, sshExecutable(), "-oLogLevel=ERROR", false, "-T", s.sshTarget(), "--", command)
 	cmd.Stdin = bytes.NewReader(key)
 	output, err := cmd.CombinedOutput()

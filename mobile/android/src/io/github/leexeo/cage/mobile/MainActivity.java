@@ -14,6 +14,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
 import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Build;
@@ -40,6 +42,7 @@ import java.util.concurrent.Executors;
 import org.json.JSONObject;
 import org.json.JSONArray;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
@@ -59,6 +62,8 @@ public final class MainActivity extends Activity {
     private ConnectedDevice activeDevice;
     private boolean viewingWorkspace;
     private boolean openArchivedAfterConnect;
+    // The workspace to return to when settings were opened from inside it.
+    private ConnectedDevice settingsReturn;
     private static final class ConnectedDevice {
         final String id;
         final String hostKey;
@@ -264,7 +269,46 @@ public final class MainActivity extends Activity {
         view.setColorFilter(palette.ink);
         view.setScaleType(ImageView.ScaleType.CENTER);
         view.setBackground(pressable(palette.soft, 24, false));
-        view.setOnClickListener(action);
+
+        TextView label = text(name, 13, palette.ink);
+        label.setPadding(dp(10), dp(6), dp(10), dp(6));
+        label.setBackground(surface(palette.soft, 8, true));
+        PopupWindow hint = new PopupWindow(label, LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hint.setTouchable(false);
+        Runnable hide = hint::dismiss;
+        Runnable show = () -> {
+            view.removeCallbacks(hide);
+            if (!hint.isShowing()) hint.showAsDropDown(view, 0, dp(4));
+        };
+        view.setOnHoverListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_HOVER_ENTER) show.run();
+            if (event.getActionMasked() == MotionEvent.ACTION_HOVER_EXIT && !v.hasFocus()) hint.dismiss();
+            return false;
+        });
+        view.setOnFocusChangeListener((v, focused) -> {
+            if (focused) show.run(); else hint.dismiss();
+        });
+        view.setOnKeyListener((v, key, event) -> {
+            if (key != KeyEvent.KEYCODE_ESCAPE || !hint.isShowing()) return false;
+            hint.dismiss();
+            return true;
+        });
+        view.setOnLongClickListener(v -> {
+            show.run();
+            v.postDelayed(hide, 1800);
+            return true;
+        });
+        view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewDetachedFromWindow(View v) {
+                v.removeCallbacks(hide);
+                hint.dismiss();
+            }
+        });
+        view.setOnClickListener(v -> {
+            hint.dismiss();
+            action.onClick(v);
+        });
         return view;
     }
     private View connectComputerButton(View.OnClickListener action) {
@@ -328,6 +372,7 @@ public final class MainActivity extends Activity {
         return img;
     }
     private void showSetup() {
+        settingsReturn = null;
         workspaceRevision++;
         viewingWorkspace = false;
         syncNotifications();
@@ -441,7 +486,21 @@ public final class MainActivity extends Activity {
                 entry.setOnLongClickListener(v -> {confirmDisconnect(connected); return true;});
             }
         }
-        if (credentials.saved() && !code) button(form, getString(R.string.reconnect_paired), false, v -> connect());
+        if (!code) {
+            List<HostCredentials.NamedHost> hosts = credentials.namedHosts();
+            boolean showLast = credentials.saved();
+            for (HostCredentials.NamedHost host : hosts) {
+                if (credentials.matches(host.relay, host.pin)) showLast = false;
+                if (connections.containsKey(host.relay + "\n" + host.pin)) continue;
+                boolean duplicate = hosts.stream().anyMatch(h -> h != host && h.name.equals(host.name));
+                String name = host.name.isEmpty() ? host.pin.substring(7, 15)
+                    : duplicate ? host.name + " · " + host.pin.substring(7, 15) : host.name;
+                Button row = button(form, getString(R.string.reconnect) + " · " + name, false,
+                    v -> connectTo(host.relay, host.pin, name, false, null, null));
+                row.setOnLongClickListener(v -> { confirmForget(host.relay, host.pin, name); return true; });
+            }
+            if (showLast) button(form, getString(R.string.reconnect_paired), false, v -> connect());
+        }
         statusView();
         form.setFocusableInTouchMode(true);
         form.requestFocus();
@@ -521,7 +580,7 @@ public final class MainActivity extends Activity {
     private static final String[] THEMES = {"system", "light", "dark"};
     private static final int[] THEME_LABELS = {R.string.theme_system, R.string.theme_light, R.string.theme_dark};
     private void showSettings(boolean focusTheme) {
-        settingsPage(Page.SETTINGS, getString(R.string.settings), this::showSetup);
+        settingsPage(Page.SETTINGS, getString(R.string.settings), this::leaveSettings);
         label(getString(R.string.appearance), 14);
         int index = java.util.Arrays.asList(THEMES).indexOf(themeMode());
         LinearLayout options = column();
@@ -553,6 +612,27 @@ public final class MainActivity extends Activity {
         row(getString(R.string.check_updates_version, updates.currentVersion()), v -> updates.check(true));
         statusView();
         if (focusTheme) chooser.requestFocus();
+    }
+
+    private void openWorkspaceSettings(ConnectedDevice source) {
+        settingsReturn = source;
+        workspaceRevision++;
+        viewingWorkspace = false;
+        syncNotifications();
+        source.view.onPause();
+        showSettings(false);
+    }
+
+    private void leaveSettings() {
+        ConnectedDevice target = settingsReturn;
+        if (target != null && connections.containsValue(target)) {
+            page = Page.HOME;
+            enterDevice(target);
+            return;
+        }
+        showSetup();
+        // The connection expired while settings were open.
+        if (target != null) connect(false, target, null);
     }
 
     private boolean hasNotificationPermission() {
@@ -709,9 +789,8 @@ public final class MainActivity extends Activity {
         pinField.addTextChangedListener(changed);
         relayField.addTextChangedListener(changed);
         button(form, getString(R.string.save_verified_host), true, v -> saveVerified());
-        forgetHost = button(form, getString(R.string.forget_host), false, v -> new AlertDialog.Builder(this)
-            .setMessage(getString(R.string.forget_host_confirm))
-            .setNegativeButton(getString(R.string.cancel), null).setPositiveButton(getString(R.string.forget_host), (dialog, which) -> forget()).show());
+        forgetHost = button(form, getString(R.string.forget_host), false, v ->
+            confirmForget(trust.getString("relay", ""), trust.getString("pin", ""), getString(R.string.forget_host)));
         forgetHost.setVisibility(trust.contains("pin") ? View.VISIBLE : View.GONE);
         inviteStatus = label(imported != null ? getString(R.string.verify_before_saving) :
             invitation != null ? getString(R.string.invitation_imported) :
@@ -745,16 +824,23 @@ public final class MainActivity extends Activity {
             } catch (Exception e) { runOnUiThread(() -> { if (generation == attempt) { setConnecting(false); status.setText(getString(R.string.save_host_failed)); } }); }
         });
     }
-    private void forget() {
-        String key = trust.getString("relay", "") + "\n" + trust.getString("pin", "");
+    private void confirmForget(String relay, String pin, String title) {
+        new AlertDialog.Builder(this).setTitle(title).setMessage(getString(R.string.forget_host_confirm))
+            .setNegativeButton(getString(R.string.cancel), null)
+            .setPositiveButton(getString(R.string.forget_host), (dialog, which) -> forget(relay, pin)).show();
+    }
+    private void forget(String relay, String pin) {
+        String key = relay + "\n" + pin;
         int attempt = ++generation; setConnecting(true);
         worker.execute(() -> {
             try {
-                credentials.forget();
+                credentials.forget(relay, pin);
                 runOnUiThread(() -> { if (generation == attempt) {
                     alerts.clear(key, null);
                     syncNotifications();
-                    invitation=null; imported=null; setConnecting(false); showAdvanced(Page.HOST);
+                    setConnecting(false);
+                    if (page == Page.PAIR) showPair(false);
+                    else { invitation = null; imported = null; showAdvanced(Page.HOST); }
                     status.setText(getString(R.string.host_forgotten));
                 } });
             } catch (Exception e) { runOnUiThread(() -> { if (generation == attempt) { setConnecting(false); status.setText(getString(R.string.forget_host_failed)); } }); }
@@ -819,7 +905,6 @@ public final class MainActivity extends Activity {
     }
     private void connect(boolean archivedEntry, ConnectedDevice restoring, TaskNotifications.Target notification) {
         if (busy) return;
-        openArchivedAfterConnect = archivedEntry;
         final String relay, pin;
         if (notification != null) {
             relay = notification.relay;
@@ -834,6 +919,11 @@ public final class MainActivity extends Activity {
             } catch (Exception e) { status.setText(getString(R.string.save_fingerprint_in_settings)); return; }
             if ((page == Page.HOST && imported != null) || !credentials.matches(relay,pin)) { status.setText(getString(R.string.verify_and_save_host)); return; }
         }
+        connectTo(relay, pin, restoring == null ? null : restoring.name, archivedEntry, restoring, notification);
+    }
+    private void connectTo(String relay, String pin, String savedName, boolean archivedEntry, ConnectedDevice restoring, TaskNotifications.Target notification) {
+        if (busy) return;
+        openArchivedAfterConnect = archivedEntry;
         ConnectedDevice existing = connections.get(relay + "\n" + pin);
         if (existing != null) {
             if (notification != null) existing.pendingSession = notification.session;
@@ -877,7 +967,7 @@ public final class MainActivity extends Activity {
                     }
                     if (didBackground) worker.execute(connected::suspend);
                     ConnectedDevice next = new ConnectedDevice(relay, pin, connected, url,
-                        getString(R.string.computer_numbered, connections.size() + 1));
+                        savedName != null ? savedName : getString(R.string.computer_numbered, connections.size() + 1));
                     if (notification != null) next.pendingSession = notification.session;
                     connections.put(next.hostKey, next);
                     createBrowser(next);
@@ -939,6 +1029,7 @@ public final class MainActivity extends Activity {
                 item.put("id", connected.id); item.put("name", connected.name); devices.put(item);
             }
             state.put("current", current.id); state.put("devices", devices);
+            state.put("settings", true);
         } catch (org.json.JSONException impossible) {throw new IllegalStateException(impossible);}
         return state;
     }
@@ -974,12 +1065,15 @@ public final class MainActivity extends Activity {
             if ("name".equals(action)) {
                 String name = command.optString("name").trim();
                 if (!name.isEmpty() && name.length() <= 120 && !name.equals(source.name)) {
-                    source.name = name; broadcastDevices();
+                    source.name = name;
+                    credentials.rememberName(source.relay, source.pin, name);
+                    broadcastDevices();
                 }
                 return;
             }
             if (!viewingWorkspace || source != activeDevice) return;
             if ("home".equals(action)) showSetup();
+            else if ("settings".equals(action)) openWorkspaceSettings(source);
         } catch (org.json.JSONException ignored) {}
     }
     private void createBrowser(ConnectedDevice connected) {
@@ -1049,7 +1143,9 @@ public final class MainActivity extends Activity {
         view.loadUrl(launch.toString());
     }
     private void openArchivedSessions() {
-        if (activeDevice != null && connections.containsValue(activeDevice)) {
+        if (settingsReturn != null && !connections.containsValue(settingsReturn)) {
+            connect(true, settingsReturn, null);
+        } else if (activeDevice != null && connections.containsValue(activeDevice)) {
             enterDevice(activeDevice);
             browser.evaluateJavascript("window.dispatchEvent(new Event('cage-open-archives'))", null);
         } else {
@@ -1058,6 +1154,7 @@ public final class MainActivity extends Activity {
     }
     private void enterDevice(ConnectedDevice selected) {
         if (!connections.containsValue(selected)) return;
+        settingsReturn = null;
         workspaceRevision++;
         if (browser != null && browser != selected.view) browser.onPause();
         activeDevice = selected; browser = selected.view; viewingWorkspace = true;
@@ -1201,6 +1298,7 @@ public final class MainActivity extends Activity {
         else if (viewingWorkspace) showSetup();
         else if (page == Page.CODE) showPair(false);
         else if (page == Page.RELAY || page == Page.HOST || page == Page.NOTIFICATIONS) showSettings(false);
+        else if (page == Page.SETTINGS) leaveSettings();
         else if (page != Page.HOME) showSetup();
         else super.onBackPressed();
     }

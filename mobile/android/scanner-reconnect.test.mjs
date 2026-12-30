@@ -141,6 +141,20 @@ class Probe extends Base {
             assert a.client.closed==(!a.client.ok&&!mode.equals("replaced")) : mode;
             if(restore) assert p.activeDevice.client==Cagemobile.restored : mode;
         }
+        // A saved SSH host can be selected even when B was paired later.
+        for (boolean enrolled : new boolean[]{true,false}) {
+            Cagemobile.restored=null;
+            Probe p=new Probe();
+            ConnectedDevice b=p.add("B",true);
+            p.enterDevice(b);
+            p.credentials.savedA=enrolled;
+            p.connectTo("relay","A","Cloud A",false,null,null);
+            while(!p.ui.isEmpty()) p.ui.remove().run();
+            assert (Cagemobile.restored!=null)==enrolled;
+            assert p.activeDevice.pin.equals(enrolled?"A":"B");
+            assert p.activeDevice.name.equals(enrolled?"Cloud A":"B");
+            assert !b.client.closed;
+        }
         for (String mode : new String[]{"cold","warm","forgotten","switched"}) {
             Cagemobile.restored=null;
             Probe p=new Probe();
@@ -181,6 +195,7 @@ struct Bundle {
 struct HostKeychain {
     let host:Host
     var lookup:String{"lookup-"+host.pin}
+    var name:String?{"Cloud "+host.pin}
     static var savedA=true
     static func read(host:Host)throws->HostKeychain?{savedA || host.pin=="B" ? HostKeychain(host:host) : nil}
 }
@@ -218,14 +233,15 @@ final class DispatchQueue {
 }
 ${part(src,"struct ConnectedDevice:", "final class DeviceWebBridge")}
 final class Probe {
-    var didBackground=true,lifecycleGeneration=0,showingWorkspace=true,connecting=false,generation=0,workspaceRevision=0
+    var didBackground=true,lifecycleGeneration=0,showingWorkspace=true,showingSettings=false,connecting=false,generation=0,workspaceRevision=0
     var status="",selectedDeviceID:String?="A",session:CMConnection?
     let linkQueue=DispatchQueue()
     var devices:[ConnectedDevice]=[]
     var selectedDevice:ConnectedDevice?{devices.first{$0.id==selectedDeviceID}}
     var navigationDelegates:[String:AnyObject]=[:]
     func publishDevices(){}
-    func addDevice(_ c:CMConnection,host:Host){session=c;selectedDeviceID=host.pin;showingWorkspace=true}
+    var restoredName:String?
+    func addDevice(_ c:CMConnection,host:Host,name:String?=nil){session=c;selectedDeviceID=host.pin;showingWorkspace=true;restoredName=name}
     ${part(src,"func leaveWorkspace()", "func openArchivedSessions()")}
     ${part(src,"func selectDevice(", "func nameDevice(")}
     ${part(src,"func disconnectDevice(", "func disconnect()")}
@@ -233,7 +249,7 @@ final class Probe {
     ${part(src,"func handleForeground()", "func startPreview()")}
 }
 var connectingStatus:String?
-for mode in ["active","both","switch","leave","lateSwitch","lateLeave","inactive","replaced","switchBoth","home","forgotten"] {
+for mode in ["active","both","switch","leave","lateSwitch","lateLeave","inactive","replaced","switchBoth","home","forgotten","settingsExpired","settingsRestore"] {
     CMConnection.restored=nil
     let p=Probe()
     func item(_ id:String,_ ok:Bool)->ConnectedDevice{
@@ -244,7 +260,8 @@ for mode in ["active","both","switch","leave","lateSwitch","lateLeave","inactive
     let delegate=WorkspaceNavigation()
     p.navigationDelegates["B"]=delegate
     if mode=="home"{p.leaveWorkspace()}
-    HostKeychain.savedA=mode != "forgotten"
+    if mode.hasPrefix("settings"){p.showingSettings=true}
+    HostKeychain.savedA=mode != "forgotten" && mode != "settingsExpired"
     p.handleForeground(); p.linkQueue.flush()
     if mode=="switch" || mode=="switchBoth"{p.selectDevice("B")}
     if mode=="leave"{p.leaveWorkspace()}
@@ -256,13 +273,14 @@ for mode in ["active","both","switch","leave","lateSwitch","lateLeave","inactive
     if mode=="lateSwitch"{p.selectDevice("B")}
     if mode=="lateLeave"{p.leaveWorkspace()}
     DispatchQueue.main.flush(); p.linkQueue.flush()
-    let restore=mode=="both" || mode=="active"
+    if mode.hasPrefix("settings"){precondition(!p.showingSettings && (!p.showingWorkspace || p.selectedDeviceID=="A"),mode)}
+    let restore=mode=="both" || mode=="active" || mode=="settingsRestore"
     precondition((CMConnection.restored != nil)==(restore || mode.hasPrefix("late")),mode)
     if let c=CMConnection.restored{precondition(c.closed == !restore,mode)}
     precondition(!p.connecting && b.connection!.closed == !b.connection!.ok,mode)
     precondition((delegate.resumed === b.webView) == b.connection!.ok,mode)
     precondition(a.connection!.closed == (!a.connection!.ok && mode != "replaced"),mode)
-    if restore{precondition(p.session === CMConnection.restored,mode)}
+    if restore{precondition(p.session === CMConnection.restored && p.restoredName=="Cloud A",mode)}
 }`, { swift: true });
 });
 

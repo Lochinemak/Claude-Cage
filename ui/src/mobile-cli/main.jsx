@@ -19,6 +19,7 @@ import { useTranslation } from "../interface-language.mjs";
 import "./mobile.css";
 import { IconHints } from "../icon-hints.jsx";
 import { MessageBody, ToolActivity, TranscriptContext } from "./transcript";
+import { MessageImages } from "./message-images";
 
 const labels = {
 	queued: mobileText("消息已送达"),
@@ -113,11 +114,14 @@ function App() {
     accessGeneration.current++;
     drafts.current.clear();
     setSessionAction(null);
-    if (route().displayID) {
-      const next = {...route(), tool: "code", displayID: ""};
+    // An unlock can restore the conversation, never the previously open image.
+    const next = route();
+    if (next.displayID) {
+      next.tool = "code";
+      next.displayID = "";
       saveRoute(next, false);
-      setCurrent(next);
     }
+    setCurrent(next);
     setGate(error.message); setCatalog(null); setError("");
   }, []);
   useEffect(() => {
@@ -133,7 +137,12 @@ function App() {
     return () => query.removeEventListener("change", update);
   }, []);
   useEffect(() => {
-    const goBack = () => { openBrowserRequest.current = null; pageGeneration.current++; setCurrent(route()); setDrawer(phoneWorkspace && !matchesTabletWorkspace() && !history.state?.cageCLI); setError(""); };
+    const goBack = () => {
+      const next = route();
+      if (openBrowserRequest.current?.id !== next.displayID) openBrowserRequest.current = null;
+      pageGeneration.current++;
+      setCurrent(next); setDrawer(phoneWorkspace && !matchesTabletWorkspace() && !history.state?.cageCLI); setError("");
+    };
     const visibility = () => setVisible(!document.hidden);
     const viewport = window.visualViewport;
     const resize = () => {
@@ -274,10 +283,11 @@ function App() {
   };
   const session = current.session;
   const selectTool = (tool, push = true, url = "") => {
-    if (tool !== current.tool || !push) {
+    if (current.retainedDisplay?.tool === tool) history.back();
+    else if (tool !== current.tool || !push) {
       const id = crypto.randomUUID();
       openBrowserRequest.current = {id, url};
-      const next = {...current, tool, displayID:id};
+      const next = {project:current.project, session, tool, displayID:id};
       pageGeneration.current++;
       saveRoute(next, push); setCurrent(next);
     }
@@ -291,22 +301,40 @@ function App() {
       else setDrawer(true);
     }
   };
+  const display = current.retainedDisplay || current;
   const exitWorkspace = () => {
-    if (current.displayID) leaveDisplay();
+    if (display.displayID) leaveDisplay();
     return deviceCommand("home");
   };
   const codeNavigation = <CodeNavigation catalog={catalog} project={project} sessions={sessions} current={session}
     creating={creating || actionBusy} onAction={chooseSessionAction} onProject={path => open(path)} onNew={() => start(project)} formatTime={displayTime}
     onSession={id => {open(sessions.find(session => session.id === id)?.workspace || project.path, id, true); setDrawer(false);}} />;
+  const archived = current.tool === "archived";
   const activeTool = workspaceTools.find(entry => entry.id === current.tool);
   const settingsPage = tool => {
-    browserControls.current?.close();
     const next = {tool, displayID:"", project:current.project, session:""};
     pageGeneration.current++;
-    saveRoute(next, true); setCurrent(next); setDrawer(false);
+    saveRoute(next, true);
+    // Pause the current page behind archives. A reload has no live viewer to keep.
+    const keep = tool === "archived" && current.displayID && devices.settings;
+    setCurrent(keep ? {...next, retainedDisplay:current} : next);
+    setDrawer(false);
+  };
+  const openSettings = () => {
+    // Older shells also expose the device bridge but ignore settings.
+    if (!nativePhone || !devices.settings || !deviceCommand("settings")) {
+      settingsPage("settings");
+      return;
+    }
+    setDrawer(false);
+    if (archived) {
+      // A direct archive launch has no previous workspace history entry.
+      if (history.state?.cageCLI) history.back();
+      else open(current.project);
+    }
   };
   const leaveSettings = () => {
-    if (current.tool === "archived") settingsPage("settings");
+    if (archived) openSettings();
     else {
       open(current.project);
       if (wideWorkspace) setSidebarOpen(true);
@@ -314,10 +342,10 @@ function App() {
     }
   };
   useEffect(() => {
-    const openArchives = () => settingsPage("archived");
+    const openArchives = () => { if (!archived) settingsPage("archived"); };
     window.addEventListener("cage-open-archives", openArchives);
     return () => window.removeEventListener("cage-open-archives", openArchives);
-  }, [current.project]);
+  }, [current, devices.settings, archived]);
   useEffect(() => {
     if (!nativePhone) return;
     const tapped = ({detail}) => {
@@ -335,7 +363,7 @@ function App() {
     active: current.tool,
     name: catalog?.host || devices.devices.find(d => d.id === devices.current)?.name,
     onTool: selectTool,
-    onSettings: () => settingsPage("settings"),
+    onSettings: openSettings,
     nativePhone,
     onExit: exitWorkspace,
   };
@@ -359,7 +387,7 @@ function App() {
           ? <div className="workspace-address-slot" ref={setAddressSlot} />
           : current.tool === "code" && session
             ? <div className="topbar-chat-slot" ref={setHeaderSlot} />
-            : <div className="topbar-title-slot"><span>{current.tool === "archived" ? mobileText("已归档会话") : current.tool === "settings" ? mobileText("设置") : activeTool?.name || "Claude Code"}</span></div>
+            : <div className="topbar-title-slot"><span>{archived ? mobileText("已归档会话") : current.tool === "settings" ? mobileText("设置") : activeTool?.name || "Claude Code"}</span></div>
       ) : (
         <div className="top-actions"><div className="connection-host"><Monitor size={16} /><span>{catalog?.host || mobileText("连接电脑")}</span></div></div>
       )}
@@ -367,21 +395,27 @@ function App() {
     <div className="workspace-body">
       {wideWorkspace && sidebarOpen && <WorkspaceSidebar {...sidebarProps}>{sidebarChildren}</WorkspaceSidebar>}
       <div className="workspace-pane">
+        {!gate && catalog && display.displayID && <RemoteDisplay controls={browserControls} key={display.displayID} id={display.displayID} tool={display.tool} addressSlot={addressSlot}
+          start={openBrowserRequest.current?.id === display.displayID} initialURL={openBrowserRequest.current?.url || ""} visible={visible} covered={archived}
+          onBack={leaveDisplay} onReopen={() => selectTool(display.tool, false, openBrowserRequest.current?.url)} />}
         {gate ? <Notice onRetry={refreshAll}>{gate}</Notice> : !catalog
           ? <section className="page-scroll">{error ? <Notice onRetry={refreshAll}>{error}</Notice> : <Empty icon={LoaderCircle} title={mobileText("正在读取项目…")} />}</section>
-          : current.tool === "settings" || current.tool === "archived"
+          : current.tool === "settings" || archived
             ? <section className="page-scroll mobile-session-settings" aria-label={mobileText("会话设置")}>
-              <button className="action" onClick={leaveSettings}><ArrowLeft size={17} />{current.tool === "archived" ? mobileText("返回设置") : mobileText("返回会话")}</button>
-              {current.tool === "archived" ? <ArchivedSessions request={request} ready={catalog.ready}
+              <button className="action" onClick={leaveSettings}><ArrowLeft size={17} />{archived ? mobileText("返回设置") : mobileText("返回会话")}</button>
+              {archived ? <ArchivedSessions request={request} ready={catalog.ready}
                 onRestored={id => {archivedSessions.current.delete(id); refreshAll();}} />
                 : <><h1>{mobileText("设置")}</h1><button className="action secondary" onClick={() => settingsPage("archived")}><Archive size={18} />{mobileText("已归档会话")}</button></>}
             </section>
-          : current.displayID
-            ? <RemoteDisplay controls={browserControls} key={current.displayID} id={current.displayID} tool={current.tool} addressSlot={addressSlot}
-              start={openBrowserRequest.current?.id === current.displayID} initialURL={openBrowserRequest.current?.url || ""} visible={visible}
-              onBack={leaveDisplay} onReopen={() => selectTool(current.tool, false, openBrowserRequest.current?.url)} />
+          : current.displayID ? null
           : session
             ? <Chat key={session} id={session} drafts={drafts.current} ready={catalog.ready} visible={visible} refresh={refresh}
+              preview={current.preview} onPreview={image => {
+                // A Back action should close the viewer without re-opening the
+                // conversation. Keep the image reference out of stored history.
+                saveRoute(current, true);
+                setCurrent({...current, preview:image});
+              }}
               headerSlot={phoneWorkspace ? headerSlot : null}
               onOpenWeb={url => selectTool("browser", true, url)} onDenied={restricted} onMissing={missingSession} onSnapshot={updateSession} onBack={phoneWorkspace ? undefined : () => open(current.project)} />
           : phoneWorkspace
@@ -395,7 +429,7 @@ function App() {
   </main>;
 }
 
-function Chat({ id, drafts, ready, visible, refresh, headerSlot, onOpenWeb, onDenied, onMissing, onSnapshot, onBack }) {
+function Chat({ id, drafts, ready, visible, refresh, preview, onPreview, headerSlot, onOpenWeb, onDenied, onMissing, onSnapshot, onBack }) {
   const tr = useTranslation();
   const [session, setSession] = useState(null);
   const [readError, setReadError] = useState("");
@@ -829,12 +863,16 @@ function Chat({ id, drafts, ready, visible, refresh, headerSlot, onOpenWeb, onDe
       {!session && !readError && <Empty icon={LoaderCircle} title={mobileText("正在读取会话…")} />}
       {session && !session.turns?.length && !showPending && !queue.length && <Empty icon={Terminal} title={mobileText("发送第一条消息")}>{mobileText("Claude Code 会在所选项目中处理你的请求。")}</Empty>}
       <TranscriptContext.Provider value={transcriptContext}>{session?.turns?.map((turn) => <React.Fragment key={turn.id}>
-        <article className="message user" aria-label={mobileText("你的消息")}><MessageBody text={turn.prompt} /></article>
+        <article className="message user" aria-label={mobileText("你的消息")}>
+          {turn.prompt && <MessageBody text={turn.prompt} />}
+          <MessageImages sessionID={id} images={turn.prompt_images} onDenied={onDenied} preview={preview} onPreview={onPreview} />
+        </article>
         <article className="message" aria-label={mobileText("回复")}>
           <ToolActivity tools={turn.tools} />
           {turn.text && <MessageBody text={turn.text} />}
+          <MessageImages sessionID={id} images={turn.images} onDenied={onDenied} preview={preview} onPreview={onPreview} />
           {turn.truncated && <p className="note">{mobileText("本轮输出超过记录上限，仅显示已保存的部分。")}</p>}
-          {!turn.text && !turn.approval && active(turn.status) && <p className="note">{mobileText("等待输出…")}</p>}
+          {!turn.text && !turn.images?.length && !turn.approval && active(turn.status) && <p className="note">{mobileText("等待输出…")}</p>}
           {turn.id === last.id && turn.status === "running" && turn.approval?.id && <Approval
             key={turn.approval.id} approval={turn.approval} busy={busy || session.paused} feedback={approvalFeedback?.id === turn.approval.id ? approvalFeedback : null}
             onDecide={(allow) => decide(turn.id, turn.approval.id, allow)} />}

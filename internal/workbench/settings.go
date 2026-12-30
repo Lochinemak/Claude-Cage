@@ -153,6 +153,7 @@ type Location struct {
 	SuggestedBrowserLanguage string                       `json:"suggested_browser_language,omitempty"`
 	City                     string                       `json:"city"`
 	Timezone                 string                       `json:"timezone"`
+	RetainedTimezone         string                       `json:"retained_timezone,omitempty"`
 	CheckedAt                time.Time                    `json:"checked_at"`
 	Network                  *exitpolicy.NetworkDetails   `json:"network,omitempty"`
 	IPClassification         *exitpolicy.IPClassification `json:"ip_classification,omitempty"`
@@ -183,7 +184,7 @@ func proposedSettings(input Settings, old cage.Config, profile string) (cage.Con
 	if input.ExitPolicy == (cage.ExitPolicy{}) {
 		input.ExitPolicy = old.ExitPolicy
 	}
-	c := cage.Config{ProxyURL: old.ProxyURL, ProxyRevision: old.ProxyRevision, DNSURL: input.DNSURL, DNS: cage.NewDNSOptions(input.DNSFallbackURLs, input.DNSBootstrapURLs, input.DNSPublicFallback), TLSClientHelloSplit: input.TLSClientHelloSplit, Timezone: input.Timezone, Locale: input.Locale, BrowserLanguage: input.BrowserLanguage, ExitPolicy: input.ExitPolicy.Normalized()}
+	c := cage.Config{ProxyURL: old.ProxyURL, ProxyRevision: old.ProxyRevision, DNSURL: input.DNSURL, DNS: cage.NewDNSOptions(input.DNSFallbackURLs, input.DNSBootstrapURLs, input.DNSPublicFallback), TLSClientHelloSplit: input.TLSClientHelloSplit, BlockThirdPartyTelemetry: input.BlockThirdPartyTelemetry, DisableCLITelemetry: input.DisableCLITelemetry, Timezone: input.Timezone, Locale: input.Locale, BrowserLanguage: input.BrowserLanguage, ExitPolicy: input.ExitPolicy.Normalized()}
 	if err := c.Validate(); err != nil {
 		return c, input.Preferences, err
 	}
