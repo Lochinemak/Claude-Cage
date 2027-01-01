@@ -60,6 +60,8 @@ type maintenanceLease struct {
 	hosts       map[string]bool
 	resolvedIPs map[netip.Addr]time.Time
 	until       time.Time
+	ctx         context.Context
+	cancel      context.CancelFunc
 	timer       *time.Timer
 	connections map[*gateConn]struct{}
 }
@@ -469,13 +471,33 @@ func (g *EgressGate) maintenanceAllowsAddr(dst netip.AddrPort) bool {
 }
 
 func (g *EgressGate) dialMaintenance(ctx context.Context, network, addr string) (net.Conn, error) {
-	c, err := g.raw.DialContext(ctx, network, addr)
-	if err != nil {
-		return nil, err
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	g.mu.Lock()
 	m := g.maintenance
 	if m == nil || !time.Now().Before(m.until) {
+		g.mu.Unlock()
+		return nil, ErrGateClosed
+	}
+	leaseCtx := m.ctx
+	g.mu.Unlock()
+
+	dialCtx, cancel := context.WithCancel(ctx)
+	var stop func() bool
+	if leaseCtx != nil {
+		stop = context.AfterFunc(leaseCtx, cancel)
+	}
+	c, err := g.raw.DialContext(dialCtx, network, addr)
+	if stop != nil {
+		stop()
+	}
+	cancel()
+	if err != nil {
+		return nil, err
+	}
+	g.mu.Lock()
+	if g.maintenance != m || !time.Now().Before(m.until) {
 		g.mu.Unlock()
 		_ = c.Close()
 		return nil, ErrGateClosed
@@ -530,19 +552,26 @@ func (g *EgressGate) BeginMaintenance(hosts []string, ttl time.Duration) (string
 		return "", err
 	}
 	id := hex.EncodeToString(idBytes[:])
+	until := time.Now().Add(ttl)
+	leaseCtx, leaseCancel := context.WithDeadline(context.Background(), until)
 	g.mu.Lock()
 	old := g.maintenance
 	m := &maintenanceLease{
 		id:          id,
 		hosts:       allowed,
 		resolvedIPs: make(map[netip.Addr]time.Time),
-		until:       time.Now().Add(ttl),
+		until:       until,
+		ctx:         leaseCtx,
+		cancel:      leaseCancel,
 		connections: make(map[*gateConn]struct{}),
 	}
 	m.timer = time.AfterFunc(ttl, func() { g.EndMaintenance(id) })
 	g.maintenance = m
 	g.mu.Unlock()
 	if old != nil {
+		if old.cancel != nil {
+			old.cancel()
+		}
 		if old.timer != nil {
 			old.timer.Stop()
 		}
@@ -561,6 +590,9 @@ func (g *EgressGate) EndMaintenance(leaseID string) {
 		return
 	}
 	g.maintenance = nil
+	if m.cancel != nil {
+		m.cancel()
+	}
 	if m.timer != nil {
 		m.timer.Stop()
 	}
@@ -634,13 +666,17 @@ func (g *EgressGate) dialDNS(ctx context.Context, network, addr string) (net.Con
 }
 
 func (g *EgressGate) ExchangeDNS(ctx context.Context, query *dns.Msg) (*dns.Msg, error) {
+	parentCtx := ctx
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
 	// Check if a temporary maintenance lease allows this hostname while closed.
 	var maint *maintenanceLease
 	var queryHost string
 	if len(query.Question) > 0 {
 		queryHost = strings.ToLower(strings.TrimSuffix(query.Question[0].Name, "."))
 	}
-	ctx, done, epoch, err := g.operation(ctx, false)
+	opCtx, done, epoch, err := g.operation(parentCtx, false)
 	if err != nil {
 		g.mu.Lock()
 		if g.maintenance != nil && time.Now().Before(g.maintenance.until) && queryHost != "" && g.maintenance.hosts[queryHost] {
@@ -651,8 +687,20 @@ func (g *EgressGate) ExchangeDNS(ctx context.Context, query *dns.Msg) (*dns.Msg,
 			g.mu.Unlock()
 			return nil, err
 		}
+		leaseCtx := maint.ctx
 		g.mu.Unlock()
-		r, _, mErr := g.raw.resolveDNS(ctx, query)
+		maintCtx, maintCancel := context.WithCancel(parentCtx)
+		var stopMaint func() bool
+		if leaseCtx != nil {
+			stopMaint = context.AfterFunc(leaseCtx, maintCancel)
+		}
+		// g.raw uses g.dialDNS, which requires GateOpen. Resolve allowlisted
+		// maintenance domains over g.diagnostic's proxy-only transport instead.
+		r, _, mErr := g.diagnostic.resolveDNS(maintCtx, query)
+		if stopMaint != nil {
+			stopMaint()
+		}
+		maintCancel()
 		if mErr == nil && r != nil {
 			g.mu.Lock()
 			if g.maintenance == maint && len(maint.resolvedIPs) < maxMaintenanceIPs {
@@ -671,7 +719,7 @@ func (g *EgressGate) ExchangeDNS(ctx context.Context, query *dns.Msg) (*dns.Msg,
 	}
 	defer done()
 	started := time.Now()
-	r, upstream, err := g.raw.resolveDNS(ctx, query)
+	r, upstream, err := g.raw.resolveDNS(opCtx, query)
 	g.mu.Lock()
 	valid := g.validLocked(epoch)
 	if queryHost != "" {
@@ -683,7 +731,7 @@ func (g *EgressGate) ExchangeDNS(ctx context.Context, query *dns.Msg) (*dns.Msg,
 	}
 	// A late timeout must not undo recovery already observed on a newer
 	// query. The fixed diagnostic probe uses a separate pool and no vote.
-	if valid && upstream && ctx.Err() == nil && started.After(g.lastDNSStart) {
+	if valid && upstream && opCtx.Err() == nil && started.After(g.lastDNSStart) {
 		g.lastDNSStart = started
 		g.state.DNSUnavailable = err != nil
 	}

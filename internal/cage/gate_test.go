@@ -3,9 +3,11 @@ package cage
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -15,6 +17,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/miekg/dns"
 )
 
 func fixtureSafetyReport(g *EgressGate) SafetyReport {
@@ -406,5 +410,92 @@ func TestGateElapsedDeadlineStillAppliesAfterWallClockMovesBack(t *testing.T) {
 	}
 	if got := g.Status(); got.Mode != GateClosed {
 		t.Fatal("expired monotonic deadline did not close the gate")
+	}
+}
+
+func TestMaintenanceLeaseDNSAndTCPWhileGateClosed(t *testing.T) {
+	resolvedIP := netip.MustParseAddr("151.101.66.132")
+	var dohHits atomic.Int32
+	doh := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		dohHits.Add(1)
+		body, _ := io.ReadAll(r.Body)
+		q := new(dns.Msg)
+		if err := q.Unpack(body); err != nil {
+			t.Errorf("invalid DNS request: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		resp := new(dns.Msg).SetReply(q)
+		if len(q.Question) > 0 && q.Question[0].Qtype == dns.TypeA {
+			resp.Answer = append(resp.Answer, &dns.A{
+				Hdr: dns.RR_Header{Name: q.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+				A:   net.IP(resolvedIP.AsSlice()),
+			})
+		}
+		packed, err := resp.Pack()
+		if err != nil {
+			t.Errorf("pack DNS reply: %v", err)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/dns-message")
+		_, _ = w.Write(packed)
+	}))
+	defer doh.Close()
+
+	proxy, connects := testProxy(t)
+	defer proxy.Close()
+
+	cfg := DefaultConfig()
+	cfg.ProxyURL = proxy.URL
+	cfg.DNSURL = doh.URL
+	g, err := NewEgressGate(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { g.Close("test complete") })
+
+	roots := doh.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
+	g.raw.client.Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: roots}
+	g.diagnostic.client.Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: roots}
+
+	leaseID, err := g.BeginMaintenance([]string{"deb.debian.org"}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Gate remains closed, yet allowlisted maintenance DNS must resolve via
+	// the proxy without panicking on a nil context or tripping g.dialDNS.
+	allowedQuery := new(dns.Msg).SetQuestion("deb.debian.org.", dns.TypeA)
+	reply, err := g.ExchangeDNS(t.Context(), allowedQuery)
+	if err != nil {
+		t.Fatalf("maintenance DNS resolution failed while gate closed: %v", err)
+	}
+	if len(reply.Answer) != 1 || dohHits.Load() != 1 || connects.Load() == 0 {
+		t.Fatalf("unexpected maintenance DNS result: answers=%d dohHits=%d connects=%d", len(reply.Answer), dohHits.Load(), connects.Load())
+	}
+	if !g.Allows("tcp", netip.AddrPortFrom(resolvedIP, 443)) || !g.Allows("tcp", netip.AddrPortFrom(resolvedIP, 80)) {
+		t.Fatal("maintenance lease did not allow HTTP/HTTPS to resolved IP")
+	}
+	if g.Allows("tcp", netip.AddrPortFrom(resolvedIP, 22)) {
+		t.Fatal("maintenance lease allowed non-HTTP/HTTPS port")
+	}
+	if g.Allows("tcp", netip.MustParseAddrPort("8.8.8.8:443")) {
+		t.Fatal("maintenance lease allowed unrelated IP")
+	}
+
+	// Non-allowlisted domains stay blocked while closed.
+	blockedQuery := new(dns.Msg).SetQuestion("example.com.", dns.TypeA)
+	if _, err := g.ExchangeDNS(t.Context(), blockedQuery); !errors.Is(err, ErrGateClosed) {
+		t.Fatalf("expected ErrGateClosed for non-allowlisted host, got %v", err)
+	}
+
+	// Ending maintenance immediately revokes DNS and resolved-IP TCP access.
+	g.EndMaintenance(leaseID)
+	if g.Allows("tcp", netip.AddrPortFrom(resolvedIP, 443)) {
+		t.Fatal("ended maintenance lease still allowed TCP")
+	}
+	if _, err := g.ExchangeDNS(t.Context(), allowedQuery); !errors.Is(err, ErrGateClosed) {
+		t.Fatalf("expected ErrGateClosed after EndMaintenance, got %v", err)
 	}
 }
